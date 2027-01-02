@@ -62,6 +62,8 @@
   function buildPlan(segments, serviceStartMs, nowMs) {
     // A segment left out of the service (included: false) isn't in the plan, unless it is the one running.
     const list = [...(segments || [])].filter((s) => s.included !== false || s.status === 'live').sort((a, b) => (a.order || 0) - (b.order || 0));
+    // Stopped between two parts: the next one starts now at the earliest.
+    const paused = list.some((s) => s.status === 'done') && !list.some((s) => s.status === 'live');
     const rows = [];
     let plannedCursor = serviceStartMs;
     let projCursor = serviceStartMs;
@@ -88,7 +90,9 @@
       } else if (row.status === 'live' && seg.startedAt) {
         row.projStartMs = seg.startedAt;
         row.elapsedSec = Math.max(0, Math.round((nowMs - seg.startedAt) / 1000));
-        const allowedMs = planLenMs + extendedMs;
+        // One that ends at a clock time still does when it started late.
+        const ownMs = endAtMs != null ? Math.max(0, nextAt(seg.trigger.params.endAtTime, seg.startedAt) - seg.startedAt) : planLenMs;
+        const allowedMs = ownMs + extendedMs;
         const leftMs = seg.startedAt + allowedMs - nowMs;
         row.remainingSec = Math.round(leftMs / 1000);
         row.overSec = leftMs < 0 ? Math.round(-leftMs / 1000) : 0;
@@ -97,7 +101,7 @@
         projCursor = row.projEndMs;
       } else {
         // Waiting: it follows the one before, unless it is fixed to a clock time.
-        let start = projCursor;
+        let start = paused ? Math.max(projCursor, nowMs) : projCursor;
         if (fixedMs != null) {
           if (projCursor > fixedMs) row.squeezedSec = Math.round((projCursor - fixedMs) / 1000);
           start = fixedMs;
@@ -120,6 +124,13 @@
       // The part Next part starts: after the one running. One skipped before it isn't next while it runs.
       nextIndex: rows.findIndex((r, i) => r.status === 'pending' && i > rows.findIndex((x) => x.status === 'live')),
     };
+  }
+
+  // The same service before and after time is added to the part running: the first part pinned to a clock time that what comes
+  // before it would now run into, or further into. -> { name, at (ms), sec } or null.
+  function newClash(was, plan) {
+    const hit = plan.rows.find((r, i) => r.squeezedSec >= 60 && r.squeezedSec > (was.rows[i] ? was.rows[i].squeezedSec : 0));
+    return hit ? { name: hit.seg.name, at: hit.projStartMs, sec: hit.squeezedSec } : null;
   }
 
   // What starts by itself now (Auto-Start), in the order to try: a part fixed to a clock time, the first part at the
@@ -156,7 +167,7 @@
     return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
-  const API = { buildPlan, dueParts, lengthSec, clockToMs, nextAt, startOf, clockText, timeOfDay };
+  const API = { buildPlan, newClash, dueParts, lengthSec, clockToMs, nextAt, startOf, clockText, timeOfDay };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (root) root.KairoServicePlan = API;
 })(typeof window !== 'undefined' ? window : null);

@@ -453,6 +453,7 @@ function openItemStyleEditor(itemId, slideIndex = 0) {
   looksModal?.classList.remove('hidden');
   toggleItemModeChrome(true);
   resetItemHistory();
+  tsResetView();
   activeLayer = null; multiSelectedLayerIds.clear();
   activeLook = buildSyntheticLook(item, slideIndex);
   renderItemSlidesList(); renderLayersList(); renderProps();
@@ -491,6 +492,7 @@ function closeItemStyleEditor() {
 // A safe no-op when Full-scale edit isn't open, or open for a different item.
 function refreshItemStyleEditorSlides(itemId) {
   if (tsMode !== 'item' || !tsItemCtx || tsItemCtx.item.id !== itemId) return;
+  tsCommitActiveEdit(null);
   const slides = window.KairoService.slidesFor(tsItemCtx.item);
   tsItemCtx.slideIndex = Math.max(0, Math.min(tsItemCtx.slideIndex, slides.length - 1));
   recordItemChange();
@@ -532,28 +534,21 @@ window.KairoThemeStudio = {
   isOpen: () => !looksModal?.classList.contains('hidden'),
 };
 
-// Esc steps back one level, like a design tool: an open Motion or Background
-// gallery closes, then a selection is let go (the way out from under a
-// full-canvas layer picked in the Layers panel), and only with nothing
-// selected does it return to the dashboard. Not while a text field has
-// focus. Item mode reuses this same modal, so it routes to its own close
-// function.
+function tsDeselect() {
+  activeLayer = null;
+  multiSelectedLayerIds = new Set();
+  renderLayersList();
+  renderProps();
+  renderPreview();
+}
+// Esc closes an open Motion or Background gallery, then lets a selection go. It never leaves the editor: one press too many
+// must not take anyone out of their slide. Not while a text field has focus.
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || looksModal?.classList.contains('hidden')) return;
   const t = e.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
   if (galleryEl) { e.preventDefault(); closeGallery(); return; }
-  if (activeLayer || multiSelectedLayerIds.size) {
-    e.preventDefault();
-    activeLayer = null;
-    multiSelectedLayerIds = new Set();
-    renderLayersList();
-    renderProps();
-    renderPreview();
-    return;
-  }
-  const item = tsMode === 'item', leave = item ? closeItemStyleEditor : closeThemeStudio;
-  if (!askBeforeLeaving(item ? document.getElementById('ts-item-back-btn') : looksBtn, leave)) leave();
+  if (activeLayer || multiSelectedLayerIds.size) { e.preventDefault(); tsDeselect(); }
 });
 
 // Select-all/copy/paste for layers — the same gesture as copying files or
@@ -569,8 +564,11 @@ document.addEventListener('keydown', (e) => {
 // the layer row's right-click menu (renderLayersList) call one
 // implementation each, not two.
 function selectAllLayers() {
-  multiSelectedLayerIds = new Set(activeLook.layers.filter(l => !l.locked).map(l => l.id));
-  renderLayersList();
+  // What is on the slide, as dragging a box round it picks: not the canvas, nor what fills it behind (film grain, a background).
+  const all = activeLook.layers.filter(l => !l.locked && l !== baseBgLayer() && !tsCoversCanvas(l));
+  multiSelectedLayerIds = new Set(all.length > 1 ? all.map(l => l.id) : []);
+  activeLayer = all[all.length - 1] || null;
+  renderLayersList(); renderPreview(); renderProps();
 }
 function copyLayers() {
   // The canvas is the artboard — there's only ever the one (deleteLayer
@@ -685,8 +683,9 @@ document.addEventListener('keydown', (e) => {
   if (key === 'a') { e.preventDefault(); selectAllLayers(); }
   else if (key === 'c') { if (multiSelectedLayerIds.size || activeLayer) { e.preventDefault(); copyLayers(); } }
   else if (key === 'v') { if (layerClipboard.length) { e.preventDefault(); pasteLayers(); } }
-  // Cmd/Ctrl+D or Cmd/Ctrl+J — duplicate.
-  else if (key === 'd' || key === 'j') { if (multiSelectedLayerIds.size || activeLayer) { e.preventDefault(); duplicateLayers(); } }
+  // ⌘J duplicates and ⌘D deselects, as in image editors.
+  else if (key === 'd') { e.preventDefault(); tsDeselect(); }
+  else if (key === 'j') { if (multiSelectedLayerIds.size || activeLayer) { e.preventDefault(); duplicateLayers(); } }
 });
 // A copy of the selection right above it, selected — a layer via
 // copy. The clipboard is left as it was.
@@ -697,6 +696,7 @@ function duplicateLayers() {
   if (!src.length) return;
   const copies = deepClone(src).map((l, i) => {
     l.id = `layer-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`;
+    tsCopiedFrom.set(l.id, src[i].id);
     return l;
   });
   const top = Math.max(...src.map(l => activeLook.layers.indexOf(l)));
@@ -758,7 +758,8 @@ document.addEventListener('keydown', (e) => {
   const step = e.shiftKey ? 10 : 1;
   const [dx, dy] = arrowDelta;
   layers.forEach(l => {
-    const p = ensurePos(l);
+    const y = tsFollowY(l), p = ensurePos(l);
+    if (y != null && !layers.some(o => o.id === l.follows)) { p.y = y; delete l.follows; }
     p.x += dx * step;
     p.y += dy * step;
   });

@@ -9,7 +9,7 @@
 
   // segments: the order of service as the server keeps it; serviceStart: 'HH:MM' or ''; nowMs;
   // opts.liveRemainingSec: the server's own countdown for the running part, when it is fresh (it wins over the clock here);
-  // opts.moodColor(seg): the colour of the part's mood, or null; opts.clock(ms): a time of day as the computer writes it.
+  // opts.clock(ms): a time of day as the computer writes it.
   function cardState(segments, serviceStart, nowMs, opts = {}) {
     const parts = (segments || []).filter((s) => s.included !== false || s.status === 'live');
     if (!parts.length) return { kind: 'none', text: 'Order of service', link: 'Plan it' };
@@ -18,6 +18,10 @@
     const plan = SP.buildPlan(parts, SP.startOf(parts, serviceStart, nowMs) ?? nowMs, nowMs);
     const row = plan.rows[plan.liveIndex];
     const next = plan.rows[plan.nextIndex];
+    // When the whole service ends, running late or early counted in: only when it has begun or has a start time, and every
+    // part still to come has a length.
+    const begun = plan.rows.some((r) => r.status !== 'pending');
+    const ends = () => ((begun || set != null) && plan.rows.every((r) => r.status === 'done' || !r.unplanned) ? `ends ${clock(plan.projectedEndMs)}` : '');
 
     if (row) {
       if (typeof opts.liveRemainingSec === 'number') {
@@ -27,20 +31,21 @@
       const timed = row.remainingSec != null && !row.unplanned;
       const over = timed && row.overSec > 0;
       const total = (row.plannedEndMs - row.plannedStartMs) / 1000 + (Number(row.seg.extendedSec) || 0);
-      const color = opts.moodColor ? opts.moodColor(row.seg) || null : null;
       return {
         kind: 'running', name: row.seg.name, over,
         count: !timed ? '' : over ? `${SP.clockText(row.overSec)} over` : `${SP.clockText(row.remainingSec)} left`,
         next: next ? `Next: ${next.seg.name}` : 'Last part',
         button: next ? 'Next part' : 'Finish',
-        color,
+        ends: ends(),
         pct: over ? 100 : timed && total > 0 ? Math.min(100, Math.max(0, 100 * (total - row.remainingSec) / total)) : 0,
       };
     }
     if (!next) return { kind: 'done', text: 'Service finished', button: 'Run again' };
     const anyDone = plan.rows.some((r) => r.status === 'done');
-    if (anyDone) return { kind: 'before', title: 'Service paused', sub: `Next: ${next.seg.name}`, button: 'Next part' };
-    return { kind: 'before', title: set != null ? `Starts ${clock(set)}` : 'Order of service', sub: `${next.seg.name} first`, button: 'Start service' };
+    if (anyDone) return { kind: 'before', lead: next.seg.name, sub: 'Up next. Service paused', button: 'Next part', ends: ends() };
+    // The start time leads; with none set, the first part does.
+    return Object.assign({ kind: 'before', button: 'Start service', ends: ends() },
+      set != null ? { lead: clock(set), sub: `First: ${next.seg.name}`, title: `Service starts ${clock(set)}` } : { lead: next.seg.name, sub: 'First part' });
   }
 
   // On a linked PC the card shows what the director has live (link/live.rs director_live), to look at: a worker starts nothing.

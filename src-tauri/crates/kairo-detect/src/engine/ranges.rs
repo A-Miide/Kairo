@@ -242,6 +242,7 @@ impl Engine {
 
     fn can_advance(&self, now: u64) -> bool {
         self.range.current.is_some()
+            && !self.nothing_since_the_operator(now)
             && self.range.queue.front().is_some_and(|next| !self.stepped_off_unsaid(*next, now))
             // Another verse of the range's own chapter went up since (called by number: "…one to three", then "verse
             // eight"): the preacher left the range, and its next verse's words can't pull the screen back (Isaiah 60,
@@ -465,6 +466,11 @@ impl Engine {
     /// A citation of exactly the range's next verse ("verse two") moves it.
     pub(crate) fn try_range_advance_by_ref(&mut self, verses: &[VerseId], now: u64) -> bool {
         if self.range.current.is_none() || verses.len() != 1 || self.range.queue.front() != Some(&verses[0]) {
+            return false;
+        }
+        // A citation already taken, still in the words being heard, calls nothing new: "Hebrews 4 verse 3 says, for unto us the
+        // gospel was preached…" (4:2's words) put 4:2 up and went straight back to 4:3 (church service, 1 Jan 2027).
+        if self.undoes_the_screen(&Candidate::new(verses.to_vec(), Method::Direct, 1.0, Target::Screen), now) {
             return false;
         }
         self.request_range_advance("its verse called", now)

@@ -459,7 +459,7 @@
       save();
     })));
     if (cur) {
-      menu.appendChild(prop('Acts', makeSelect([{ label: 'Click to switch on or off', value: 'toggle' }, { label: 'On only while held', value: 'flash' }], cur.mode, (k) => { cur.mode = k; save(); })));
+      menu.appendChild(prop('When pressed', makeSelect([{ label: 'Click to switch on or off', value: 'toggle' }, { label: 'On only while held', value: 'flash' }], cur.mode, (k) => { cur.mode = k; save(); })));
       menu.appendChild(button('Remove button', 'modal-btn secondary', () => { btns.splice(at, 1); popAt = null; save(); render(); }));
     } else if (!cfg().scenes.length) menu.appendChild(el('p', 'setting-hint', 'Make a look first.'));
     menu.appendChild(button('Close', 'modal-btn secondary', () => { popAt = null; render(); }));
@@ -886,7 +886,7 @@
     if (eff.kind !== 'still') times.push(numBox(eff.kind === 'pulse' ? 'Beat' : 'Speed', eff.period, { min: 0.5, max: 30, step: 0.5, unit: 's',
       title: eff.kind === 'pulse' ? 'Follows MIDI clock when your tracks send it; otherwise one pulse every this many seconds' : '', onChange: (v) => { s.effect = Object.assign({}, eff, { period: v }); save(); } }));
     rows.push(fieldRow(times, { cols: 2 }));
-    rows.push(button('Delete look', 'ts-field-btn', (e) => confirmDeletePopover(e.currentTarget, `Delete “${s.name}”?`, () => removeLook(s.id))));
+    rows.push(button('Delete look', 'ts-field-btn danger', (e) => confirmDeletePopover(e.currentTarget, `Delete “${s.name}”?`, () => removeLook(s.id))));
     return section('lights', 'Look', ...rows);
   }
   // Optional: a cue in a lighting program that takes OSC, fired with the look.
@@ -1261,7 +1261,8 @@
     .ls-docked > .ls-center-in { flex: 1; min-height: 0; height: auto; padding-top: var(--space-4); }
     .ls-props { min-width: 0; padding: 14px var(--space-4); overflow-y: auto; }
     .ls-stage-wrap { position: relative; width: 100%; max-width: 1100px; }
-    .ls-stage { position: relative; aspect-ratio: 2.2 / 1; min-height: 200px; width: 100%; border-radius: var(--radius); background-color: #08080a; border: 1px solid var(--border); background-image: linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px); background-size: 10% 20%; overflow: hidden; touch-action: none; user-select: none; outline: none; }
+    .ls-floor, .ls-stage { background-color: #08080a; background-image: linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px); background-size: 10% 20%; }   /* the black floor the screens stand on, in Room, Lights and Moods */
+    .ls-stage { position: relative; aspect-ratio: 2.2 / 1; min-height: 200px; width: 100%; border-radius: var(--radius); border: 1px solid var(--border); overflow: hidden; touch-action: none; user-select: none; outline: none; }
     .ls-stage:focus-visible, .ls-stage.over, .ls-stage.arranging { border-color: var(--text-2); }
     .ls-edge { position: absolute; left: 0; right: 0; text-align: center; font-size: var(--fs-xs); letter-spacing: 0.8px; text-transform: uppercase; color: var(--text-3); pointer-events: none; }
     .ls-hint { position: absolute; left: 10px; bottom: 8px; font-size: var(--fs-xs); color: var(--text-3); pointer-events: none; }

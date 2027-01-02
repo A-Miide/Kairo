@@ -2,7 +2,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { buildPlan, dueParts, nextAt, startOf, clockText, timeOfDay } = require('./service_plan.js');
+const { buildPlan, newClash, dueParts, nextAt, startOf, clockText, timeOfDay } = require('./service_plan.js');
 
 const DAY = new Date(2026, 10, 15, 0, 0, 0).getTime();   // a Sunday
 const at = (h, m = 0, s = 0) => new Date(2026, 10, 15, h, m, s).getTime();
@@ -176,4 +176,38 @@ test('a long day keeps to its own date: a morning service with a part pinned to 
   assert.deepEqual(dueParts(s, '07:00', at(8), 5 * 60 * 1000), []);           // it waits for the evening
   const late = [{ ...s[0], status: 'done', endedAt: at(8) }, { ...s[1], status: 'live', startedAt: at(20) }];
   assert.equal(startOf(late, '07:00', at(20, 10)), at(7));
+});
+
+test('time added to the running part: says which pinned part it would run into, and nothing when none', () => {
+  const plan = (sec, pin) => {
+    const s = SERVICE();
+    s[0] = { ...s[0], status: 'live', startedAt: at(8, 40), extendedSec: sec };
+    s[3] = { ...s[3], fixedAt: pin };
+    return buildPlan(s, at(8, 40), at(8, 50));
+  };
+  assert.equal(newClash(plan(0, null), plan(600, null)), null);
+  assert.equal(newClash(plan(0, '9:45'), plan(600, '9:45')), null);                  // ten minutes spare: taken up by them
+  assert.deepEqual(newClash(plan(0, '9:40'), plan(600, '9:40')), { name: 'The Word', at: at(9, 40), sec: 300 });
+  assert.equal(newClash(plan(600, '9:40'), plan(600, '9:40')), null);                // already so before: not this change
+});
+
+test('time taken off the running part brings the rest forward', () => {
+  const s = SERVICE();
+  s[0] = { ...s[0], status: 'live', startedAt: at(8, 40), extendedSec: -300 };
+  const p = buildPlan(s, at(8, 40), at(8, 50));
+  assert.equal(timeOfDay(p.rows[1].projStartMs), '8:55');
+  assert.equal(timeOfDay(p.projectedEndMs), '10:15');
+});
+
+test('a part that ends at a clock time and starts late has only what is left until then', () => {
+  const s = [{ id: 'a', name: 'Preservice', order: 0, status: 'live', startedAt: at(10, 10), trigger: { params: { mode: 'endAt', endAtTime: '10:30' } } }, seg('b', 'Worship', 1, 30)];
+  const p = buildPlan(s, at(10), at(10, 20));
+  assert.equal(p.rows[0].remainingSec, 600);
+  assert.equal(timeOfDay(p.rows[1].projStartMs), '10:30');
+});
+
+test('stopped between two parts: the next one starts now at the earliest', () => {
+  const s = [seg('a', 'Prayer', 0, 10, { status: 'done', startedAt: at(10), endedAt: at(10, 10) }), seg('b', 'Worship', 1, 20)];
+  assert.equal(timeOfDay(buildPlan(s, at(10), at(10, 50)).projectedEndMs), '11:10');
+  assert.equal(timeOfDay(buildPlan(s, at(10), at(10, 5)).projectedEndMs), '10:30');
 });

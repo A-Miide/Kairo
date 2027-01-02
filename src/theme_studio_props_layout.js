@@ -9,6 +9,17 @@
 // this one dimension".
 const layerAspectLock = new Map();
 
+// What a number box's edit starts from, kept from when it is picked until its value is set. Each digit typed is worked out from
+// this: from the one before, the 9 of 900 would squash the box for good.
+function whereItStarted(field, read) {
+  let start = null;
+  const keep = () => { start = read(); };
+  field.querySelector('input').addEventListener('focus', keep);
+  field.querySelector('input').addEventListener('change', keep);
+  field.querySelector('.ts-field-label')?.addEventListener('pointerdown', keep);
+  return () => start;
+}
+
 // A layer's Position: align to the canvas, X / Y / W / H with the W–H link,
 // the angle and Reset to layout — every one kept in step while the layer is
 // dragged, resized or turned on the canvas (tsSyncPosInputs). The fields
@@ -27,17 +38,18 @@ function transformControls(layer) {
       min, max, placeholder: autoH ? 'auto' : '',
       title: autoH ? 'Height — leave empty to fit the text' : '',
       onChange: (v) => {
-        const p = ensurePos(layer);
-        const before = { w: p.w, h: p.h };
+        const p = ensurePos(layer), was = from() || { ...p };
         p[key] = Math.round(v ?? 0);
-        if (aspect && (layerAspectLock.get(layer.id) ?? true) && before.w > 0 && before.h > 0) {
-          if (key === 'w') p.h = Math.max(1, Math.round(before.h * (p.w / before.w)));
-          else p.w = Math.max(1, Math.round(before.w * (p.h / before.h)));
+        if (aspect) {
+          const linked = (layerAspectLock.get(layer.id) ?? true) && was.w > 0 && was.h > 0;
+          const other = key === 'w' ? 'h' : 'w';
+          p[other] = linked && p[key] > 0 ? Math.max(1, Math.round(was[other] * p[key] / was[key])) : was[other];
           tsSyncPosInputs(layer);
         }
         up();
       },
     });
+    const from = whereItStarted(f, () => ({ ...tsBoxNow(layer) }));
     f.querySelector('input').dataset.posInput = key;
     // A layer following its verse is placed under it, not at its own Y.
     if (key === 'y' && layer.follows) {

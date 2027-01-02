@@ -679,3 +679,29 @@ test('a part taken out and put back has the words changed by hand', () => {
   tick(all);
   assert.ok(!item.blocks.some((b) => b.gen.part === id), 'one deleted stays out');
 });
+
+test('a point’s number is whole, clear of the words and easy to see in every look', () => {
+  const outline = S.readText('Gratitude\n\n' + Array.from({ length: 12 }, (_, i) => `${i + 1}. Point ${i + 1} words\nPsalm 100:4`).join('\n'));
+  for (const kit of S.KITS) for (const layout of ['left', 'centred']) {
+    const points = S.build(outline, { kit: kit.id, layout }).filter(b => b.gen.n);
+    assert.equal(points.length, 12);
+    for (const b of points) {
+      const n = b.layers.find(l => l.id === 'ss-number'), head = b.layers.find(l => l.id === 'ss-headline');
+      assert.equal(n.customText, String(b.gen.n));
+      assert.equal(n.opacity, 100);
+      assert.ok(Math.min(S.contrast(n.color, kit.bg), S.contrast(n.color, kit.bg2)) >= 2, `${kit.id} ${n.color}`);
+      assert.ok(n.pos.x >= head.pos.x + head.pos.w || n.pos.y + n.pos.h <= head.pos.y, `${kit.id} ${layout} runs into the words`);
+      assert.ok(n.customText.length * n.font.size * 0.75 <= n.pos.w + 1 || layout === 'centred', `${kit.id} is wider than its place`);
+    }
+  }
+});
+
+test('a new slide in a deck takes its design and none of the slide before it', () => {
+  const block = S.build(S.readText(PASTED), { kit: 'ember' }).find(b => b.gen.kind === 'point');
+  const next = S.emptyLike({ ...block, layers: [...block.layers, { id: 'mine', type: 'text', customText: 'Added by hand' }] });
+  assert.equal(next.gen.kit, block.gen.kit);
+  assert.equal(next.gen.style, block.gen.style);
+  assert.equal(next.text, '');
+  assert.ok(next.layers.some(l => l.type === 'text'), 'a box to type in');
+  assert.ok(!next.layers.some(l => l.id === 'mine' || l.id === 'ss-number' || /^Point \d/.test(l.customText || '')));
+});

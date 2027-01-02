@@ -146,6 +146,9 @@ function startFollower(item, fromIndex) {
       onAdvance: (e) => moveSong(item, e.toBlockIdx, e.line, e.reason),
       onBack: (e) => moveSong(item, e.blockIdx, e.line, `back-${e.reason}`),
       onPosition: (s) => { renderFollowHud(s); followSlideInVerse(item, s); },
+      // The slide up is nearly sung out: the next goes up for the singers to read on. Not when another has been put up since.
+      onEnding: (e) => { if (liveSlideKey === `${item.id}:${e.slide}` && slidesFor(item)[e.slide + 1]) autoShow(item, { kind: 'follow', index: e.slide + 1, by: 'ahead' }); },
+      slideEnds: (lines, lang) => window.KairoServiceLogic.slideEnds(slidesFor(item), lines, (t) => LF.tokenizeKeys(t, lang).join('')),
     });
     followItemId = item.id;
     followStarted = { item, key: followKey(item) };
@@ -179,7 +182,7 @@ function followSlideInVerse(item, s) {
   if (!follower || followItemId !== item.id || s.frozen || followerAdvancing) return;
   if (!liveSlideKey || !liveSlideKey.startsWith(`${item.id}:`)) return;
   const now = Date.now();
-  if (now - lastVerseMoveAt < 1000) return;
+  if (now - Math.max(lastVerseMoveAt, lastSlideMoveAt) < 1000) return;
   const LF = window.KairoLyricsFollow;
   const line = follower.lines && follower.lines[s.lineIdx];
   if (!line) return;

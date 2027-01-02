@@ -816,6 +816,9 @@ body.video-director .vd-section-sends .rs-candidates { flex: 0 1 220px; min-heig
 .vd-media-body #timer-view.vd-in-dock .timer-card-foot { left: 6px; right: 6px; bottom: 6px; gap: 4px; }
 .vd-media-body #timer-view.vd-in-dock .timer-card-label, .vd-media-body #timer-view.vd-in-dock .timer-card-readout { font-size: 10.5px; padding: 1px 6px; }
 .vd-media-body #timer-view.vd-in-dock .timer-card-readout.is-unset { display: none; }
+/* Start already says it hasn't started, and there is no room for both. */
+.vd-media-body #timer-view.vd-in-dock .timer-card-status:not(.is-live) { display: none; }
+.vd-media-body #timer-view.vd-in-dock .timer-card-preview:not(.is-designed) .timer-card-readout { font-size: 20px; }
 
 /* Inputs footer: Ready check on the left, Manage at the right end (owner, 2026-10-19). */
 .vd-section-foot > :last-child { margin-left: auto; }

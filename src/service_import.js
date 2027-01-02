@@ -61,6 +61,21 @@ function importedInLines(blocks, n) {
   return { type: 'song', linesPerSlide: n, longAlone: true, blocks: runs.map(r => ({ label: r.label, lines: window.KairoSongLookup.withLines(r.lines.join('\n')).split('\n') })) };
 }
 
+// A song's own facts, carried from the file to the item made of it.
+const SONG_FACTS = ['author', 'ccli', 'copyright'];
+function aboutSong(item, from) {
+  SONG_FACTS.forEach((k) => { if (from[k]) item[k] = from[k]; });
+  return item;
+}
+// The presentations or songs an import holds: { blocks, title, author, ccli, copyright }. What a song sheet says above and below its
+// words is read as the song's facts (song_sheet.js), never as slides; slides someone laid out are left as they are.
+function importParts(d, title, library = false) {
+  if (d.items && d.items.length) return d.items.map(x => aboutSong({ blocks: x.blocks || [], title: x.name || title }, x));
+  if (/^(pro|pptx$|easyworship$)/.test(d.format || '')) return [{ blocks: d.blocks || [], title }];
+  const sheet = window.KairoSongSheet.read(d.blocks, { library });
+  return [aboutSong({ blocks: sheet.blocks, title: sheet.title || title }, sheet)];
+}
+
 // What an import becomes with the import step set to `n` lines a slide (0: Paragraph). The step's preview draws this too.
 function importedAs(blocks, n) {
   return window.KairoImportMap.filled(blocks, n) || (n === 0 ? { type: 'slides', blocks: importedAsIs(blocks) } : importedInLines(blocks, n));
@@ -119,6 +134,14 @@ async function rehydrateMedia(d) {
   return d;
 }
 
+// A text file's words, in whichever encoding its program wrote them (import.rs reads imported files by the same rule).
+async function fileWords(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const wide = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : '';
+  if (wide) return new TextDecoder(wide).decode(bytes);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return new TextDecoder('windows-1252').decode(bytes); }   // not UTF-8: a Windows text file
+}
+
 async function fileBase64(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   let bin = '';
@@ -153,6 +176,8 @@ async function importArrayBufferAsFile(file, companions = [], destination = 'pla
   if (!r.ok || d.error) throw new Error(kairoErrorText(d, 'import failed'));
   // A Word file laid out like a sermon outline: read here as one too (sermon_slides.js).
   if (/\.docx$/i.test(file.name) && window.KairoSermonSlides) d.outline = await window.KairoSermonSlides.readDocx(await file.arrayBuffer());
+  // Notes in a plain text or rich text file are offered the same deck as the same words pasted.
+  if (/\.(?:txt|md|rtf)$/i.test(file.name) && window.KairoSermonSlides) d.outline = window.KairoSermonSlides.readText(/\.rtf$/i.test(file.name) ? window.KairoDoc.read(await file.arrayBuffer()).text : await fileWords(file));
   return rehydrateMedia(d);
 }
 
@@ -200,18 +225,16 @@ function beginImportResult(d, fallbackTitle, opts = {}) {
   const severalDecks = (d.items || []).length > 1;
   const ownPlaylist = opts.playlistId ? '' : opts.newPlaylistName || (/^pro/.test(d.format || '') && severalDecks ? fallbackTitle || 'ProPresenter playlist' : '');
   const playlistId = opts.playlistId || null;
+  const [first] = importParts(d, fallbackTitle, destination === 'library');
   if (d.items && d.items.length) {
-    const [first, ...rest] = d.items;
-    pendingExtraBlockItems = rest;
-    // Songs carry their author (EasyWorship); it goes into the Song Library with them.
-    const firstItem = toBlocksItem(first.blocks, first.name || fallbackTitle);
-    if (first.author) firstItem.author = first.author;
+    pendingExtraBlockItems = d.items.slice(1);
+    const firstItem = aboutSong(toBlocksItem(first.blocks, first.title), first);
     if (opts.category) firstItem.category = opts.category;
     openAddConfirm(firstItem, { showDelimiter: true, isImportBlocks: true, rawBlocks: first.blocks, defaultKeepAsIs: keepAsIs, destination, note: d.note, warnings: d.warnings, newPlaylistName: ownPlaylist, playlistId, alsoPlaylist: opts.alsoPlaylist, onDone, stay: destination === 'playlist' });
   } else {
-    const item = toBlocksItem(d.blocks, fallbackTitle);
+    const item = aboutSong(toBlocksItem(first.blocks, first.title), first);
     if (opts.category) item.category = opts.category;
-    openAddConfirm(item, { showDelimiter: true, isImportBlocks: true, rawBlocks: d.blocks, defaultKeepAsIs: keepAsIs, destination, note: d.note, warnings: d.warnings, outline: d.outline, newPlaylistName: ownPlaylist, playlistId, alsoPlaylist: opts.alsoPlaylist, onDone, stay: destination === 'playlist' });
+    openAddConfirm(item, { showDelimiter: true, isImportBlocks: true, rawBlocks: first.blocks, defaultKeepAsIs: keepAsIs, destination, note: d.note, warnings: d.warnings, outline: d.outline, newPlaylistName: ownPlaylist, playlistId, alsoPlaylist: opts.alsoPlaylist, onDone, stay: destination === 'playlist' });
   }
 }
 
@@ -282,10 +305,12 @@ async function readClipboardText() {
   throw new Error('clipboard unavailable');
 }
 
-// Pasted text is named after its first three words ("Amazing Grace How"), not a part's name on top of them ("Verse 1").
+// Pasted text is named after its first line when that is short ("5 Keys to Answered Prayer"), else its first three words ("Amazing
+// Grace How"), not a part's name on top of them ("Verse 1").
 function pastedTitle(text) {
-  const said = String(text || '').split('\n').filter(l => !window.KairoSectionCues.partName(l)).join('\n');
-  const words = said.replace(/[^\p{L}\p{N}'’\s-]/gu, ' ').split(/\s+/).filter(Boolean).slice(0, 3);
+  const lines = String(text || '').split('\n').map(l => l.trim()).filter(l => l && !window.KairoSectionCues.partName(l));
+  if (lines.length > 1 && lines[0].length <= 50 && lines[0].split(/\s+/).length <= 6) return lines[0].replace(/[\s:;,.–—-]+$/, '') || 'Pasted content';
+  const words = lines.join('\n').replace(/[^\p{L}\p{N}'’\s-]/gu, ' ').split(/\s+/).filter(Boolean).slice(0, 3);
   return words.length ? words.join(' ') : 'Pasted content';
 }
 
@@ -338,6 +363,13 @@ function openImport(opts = {}) {
 }
 function closeImport() { document.getElementById('import-modal')?.classList.add('hidden'); }
 
+// Words typed or pasted after a file was chosen are what gets imported: the last thing given wins.
+function typedOverImport() {
+  importGeneration++;
+  importPending = null;
+  document.getElementById('import-status').textContent = '';
+}
+
 async function importFileIntoDialog(file) {
   const myGeneration = importGeneration;
   const st = document.getElementById('import-status');
@@ -353,7 +385,7 @@ async function importFileIntoDialog(file) {
     d.__title = file.name.replace(/\.[^.]+$/, '');
     const count = d.items ? d.items.length : d.blocks.length;
     const label = d.items ? `presentation${count === 1 ? '' : 's'}` : `slide${count === 1 ? '' : 's'}`;
-    if (st) st.textContent = `${count} ${label} found in ${file.name}${d.note ? ` (${d.note})` : ''} — press “Add slides”.`;
+    if (st) st.textContent = `${count} ${label} found in ${file.name}${d.note ? ` (${d.note})` : ''} — press “${document.getElementById('import-confirm').textContent}”.`;
   } catch (err) {
     if (myGeneration !== importGeneration) return;
     importPending = null;

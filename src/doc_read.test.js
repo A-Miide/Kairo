@@ -29,4 +29,10 @@ test('an RTF: words only, with its table', () => {
   assert.deepEqual(D.read(bytes(Buffer.from(rtf, 'latin1'))).lines, [['Café ọlá'], ['9:00', 'Prayer'], ['9:10', 'Worship'], ['Be on time']]);
 });
 
+test('an empty paragraph stays as an empty line in the text, and is no line of its own', () => {
+  const d = D.read(bytes(Buffer.from(String.raw`{\rtf1\ansi \par One\par Two\par\par\par\par Three\par\par}`, 'latin1')));
+  assert.equal(d.text, 'One\nTwo\n\nThree');
+  assert.deepEqual(d.lines, [['One'], ['Two'], ['Three']]);
+});
+
 test('what is no Word file is refused', () => assert.throws(() => D.read(bytes(Buffer.from('hello there'))), /isn’t a Word document/));

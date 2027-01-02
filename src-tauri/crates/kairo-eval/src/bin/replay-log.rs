@@ -1,6 +1,7 @@
 //! Replays a live run from the app's debug.log exactly: every input the engine took (speech, meaning
 //! answers, timers, the operator's sends), at the time it took it, with the settings it had. The
-//! decisions must come out as the live app made them; any difference is printed.
+//! decisions must come out as the live app made them; any difference is printed. An engine changed since asks its
+//! meaning searches at other moments: each answer goes to the search it was for (Ids), or none.
 //!
 //!   cargo run --release -p kairo-eval --bin replay-log -- [debug.log] [--run N] [--explain 09:21:00..09:21:05] [--twice]
 //!
@@ -16,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kairo_bible::{Book, Corpus, VerseId};
-use kairo_detect::engine::{Config, Effect, Engine, Event, Learned, MeaningThresholds, Method, Target};
+use kairo_detect::engine::{Answer, Config, Effect, Engine, Event, Learned, MeaningThresholds, Method, Request, Target, TimerId};
 use kairo_detect::knowledge::Knowledge;
 use kairo_detect::lexical::Wordings;
 use kairo_detect::reference::Lang;
@@ -147,11 +148,73 @@ fn at_time(day_ms: u64, hms: &str) -> u64 {
     String::from_utf8(out.stdout).ok().and_then(|s| s.trim().parse::<u64>().ok()).expect("a time like 09:21:00") * 1000
 }
 
+/// An answer comes within this of its question.
+const ANSWERED_WITHIN_MS: u64 = 4_000;
+
+/// The live app's question numbers as this engine's. They are one count over every kind of question, so a single search more
+/// or fewer shifts all that follow: without this, every later answer was dropped unread (2 Jan 2027).
+#[derive(Default)]
+struct Ids {
+    /// Questions not answered yet: number, kind, when.
+    asked: Vec<(u32, std::mem::Discriminant<Answer>, u64)>,
+    /// Live number to this engine's.
+    same: HashMap<u32, u32>,
+    shift: i64,
+}
+
+impl Ids {
+    fn note(&mut self, requests: &[Request], now: u64) {
+        for r in requests {
+            let (id, answer) = match *r {
+                Request::Paraphrase { id, .. } => (id, Answer::Paraphrase { id, candidates: vec![] }),
+                Request::Scoped { id, .. } => (id, Answer::Scoped { id, hits: vec![] }),
+                Request::Compare { id, .. } => (id, Answer::Compare { id, scores: vec![] }),
+                Request::Slides { id, .. } => (id, Answer::Slides { id, near: vec![] }),
+            };
+            self.asked.push((id, std::mem::discriminant(&answer), now));
+        }
+    }
+
+    fn ours(&self, live: u32) -> u32 {
+        self.same.get(&live).copied().unwrap_or_else(|| (i64::from(live) + self.shift).max(0) as u32)
+    }
+
+    fn event(&mut self, event: &Event, now: u64) -> Event {
+        let mut event = event.clone();
+        match &mut event {
+            Event::Answer(a) => {
+                let kind = std::mem::discriminant(a);
+                let id = answer_id(a);
+                let want = self.ours(*id);
+                self.asked.retain(|q| now.saturating_sub(q.2) < ANSWERED_WITHIN_MS);
+                if let Some(i) = (0..self.asked.len()).filter(|i| self.asked[*i].1 == kind).min_by_key(|i| self.asked[*i].0.abs_diff(want)) {
+                    let (found, ..) = self.asked.remove(i);
+                    self.shift = i64::from(found) - i64::from(*id);
+                    self.same.insert(*id, found);
+                    *id = found;
+                } else {
+                    *id = want;
+                }
+            }
+            Event::Timer(TimerId::MeaningAnswer(id) | TimerId::ParaphrasePause(id)) => *id = self.ours(*id),
+            _ => {}
+        }
+        event
+    }
+}
+
+fn answer_id(a: &mut Answer) -> &mut u32 {
+    match a {
+        Answer::Paraphrase { id, .. } | Answer::Scoped { id, .. } | Answer::Compare { id, .. } | Answer::Slides { id, .. } => id,
+    }
+}
+
 /// Every decision the engine makes for this run: (clock time, verses, target, method).
 fn replay(lines: &[Line], data: &Path, explain: Option<(u64, u64)>) -> Vec<(u64, Vec<String>, String, String)> {
     let mut engine: Option<(Engine, Arc<Knowledge>)> = None;
     let mut built = String::new();
     let mut out = Vec::new();
+    let mut ids = Ids::default();
     for l in lines {
         match l {
             Line::Config(c) => {
@@ -172,7 +235,9 @@ fn replay(lines: &[Line], data: &Path, explain: Option<(u64, u64)>) -> Vec<(u64,
             }
             Line::Input { now, at, event } => {
                 let Some((e, k)) = &mut engine else { continue };
+                let event = &ids.event(event, *now);
                 let o = e.handle(event.clone(), *now);
+                ids.note(&o.requests, *now);
                 let shown = explain.is_some_and(|(a, b)| *at >= a && *at <= b);
                 if shown {
                     let what = match event {

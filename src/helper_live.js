@@ -96,7 +96,7 @@
         return;
       }
       if (d.does === 'on' && !c.columns().length) { ui.say('There are no moods yet. Say “make a blue mood” and I’ll make one.'); return; }
-      if (d.does === 'off') { if (c.serviceMoods()) window.KairoShow.setMoods(false); else c.takeDown(); ui.say('The moods are off.'); return; }
+      if (d.does === 'off') { window.KairoShow.setMoods(false); ui.say('The moods are off.'); return; }
       window.KairoShow.setMoods(true);
       after(ui, 'The moods are on.', 'Turn them off', () => window.KairoShow.setMoods(false));
     },

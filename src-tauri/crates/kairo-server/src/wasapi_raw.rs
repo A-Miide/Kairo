@@ -23,15 +23,17 @@ use windows::Win32::Devices::Properties;
 use windows::Win32::Foundation::{FALSE, S_OK};
 use windows::Win32::Media::Audio::{
     eCapture, eConsole, AudioCategory_Other, AudioClientProperties, AudioSessionStateActive, IAudioCaptureClient, IAudioClient, IAudioClient2,
-    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED,
-    AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_DEVICE_IN_USE, AUDCLNT_SHAREMODE_EXCLUSIVE, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMOPTIONS_RAW,
+    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY, AUDCLNT_BUFFERFLAGS_SILENT,
+    AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED, AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_DEVICE_IN_USE, AUDCLNT_SHAREMODE_EXCLUSIVE, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMOPTIONS_RAW,
     DEVICE_STATE_ACTIVE, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0,
 };
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::KernelStreaming::{KSDATAFORMAT_SUBTYPE_PCM, WAVE_FORMAT_EXTENSIBLE};
 use windows::Win32::Media::Multimedia::{KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, WAVE_FORMAT_IEEE_FLOAT};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, StructuredStorage, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ};
+use windows::Win32::System::Threading::{AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW};
 use windows::Win32::System::Variant::VT_LPWSTR;
+use windows::core::w;
 
 /// A raw capture running on its own thread; stopped when dropped.
 pub struct RawCapture {
@@ -275,8 +277,13 @@ unsafe fn capture(
     let name = name.as_str();
     let channels = opened.channels;
     let cap: IAudioCaptureClient = client.GetService().map_err(e(name))?;
+    // This thread before others, as sound programs ask for: on a busy computer it woke late and the device's buffer overran.
+    let mut task = 0u32;
+    let priority = AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &mut task).ok();
     client.Start().map_err(e(name))?;
     let _ = ready.send(Ok(opened));
+    // Gaps the device reports (sound it had no room to keep), told in the log: a first one is only the start.
+    let (mut gaps, mut blocks, mut told) = (0u32, 0u64, std::time::Instant::now());
     while !stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(10));
         loop {
@@ -291,6 +298,10 @@ unsafe fn capture(
             if let Err(err) = cap.GetBuffer(&mut data, &mut frames, &mut flags, None, None) {
                 return Err(lost(err, name));
             }
+            blocks += 1;
+            if blocks > 1 && flags & (AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY.0 as u32) != 0 {
+                gaps += 1;
+            }
             let n = frames as usize;
             let block: Vec<f32> = if flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0 || data.is_null() {
                 vec![0.0; n]
@@ -300,8 +311,15 @@ unsafe fn capture(
             let _ = cap.ReleaseBuffer(frames);
             let _ = tx.send(block);
         }
+        if gaps > 0 && told.elapsed() >= Duration::from_secs(10) {
+            crate::routes::write_debug_global("server:audio-gaps", serde_json::json!({ "gaps": gaps, "input": name }));
+            (gaps, told) = (0, std::time::Instant::now());
+        }
     }
     let _ = client.Stop();
+    if let Some(p) = priority {
+        let _ = AvRevertMmThreadCharacteristics(p);
+    }
     Ok(())
 }
 

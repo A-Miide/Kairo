@@ -223,7 +223,7 @@ function buildContextMenu(pop, sections) {
       + (mi.danger ? ' danger' : '')
       + (mi.theme ? ' theme' : '')   // purple, like the Theme buttons
       + (mi.submenu || mi.beside ? ' has-submenu' : '')
-      + (mi.selected ? ' active' : ''); // e.g. Fit mode's current value — marked, still clickable
+      + (mi.selected ? ' active' : ''); // e.g. Fit to screen's current value — marked, still clickable
     b.textContent = mi.label;
     b.disabled = !!mi.disabled;
     if (mi.submenu) b._flyout = (panel) => mi.submenu.forEach(sub => panel.appendChild(row(sub)));
@@ -312,7 +312,7 @@ function duplicateItem(item) {
 
 function fitModeMenuItems(item) {
   const current = item.fit || 'contain';
-  return [['contain', 'Contain'], ['cover', 'Cover'], ['fill', 'Stretch']].map(([v, label]) => ({
+  return [['contain', 'Show all of it'], ['cover', 'Fill the screen'], ['fill', 'Stretch']].map(([v, label]) => ({
     label, selected: current === v,
     onClick: () => { item.fit = v; saveService(); renderStack(); if (activeItemId === item.id) renderFullEdit(); },
   }));

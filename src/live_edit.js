@@ -93,7 +93,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const off = LE.onChange(sync);
     sync();
     drawn = true;
-    btn.addEventListener('click', () => LE.commit(scope));
+    // What is still being typed or has just been moved goes up too.
+    btn.addEventListener('click', () => { window.kairoFinishEdits?.(); LE.commit(scope); });
     return btn;
   };
 

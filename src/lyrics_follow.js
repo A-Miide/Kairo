@@ -324,6 +324,11 @@
     recMass: 6,
     recLead: 0.15,       // ...with a clearer lead...
     recMargin: 0.12,     // ...and a lead over whatever the forward window found
+    aheadSecs: 1,        // the next slide is put up with this much of the last line still to sing, at the singers' pace...
+    aheadMin: 1,         // ...counted in words, at least
+    aheadMax: 3,         // ...and at most
+    aheadConf: 0.75,     // the line must be as good as certain: 3 early turns in 32 h of preaching with a song left on, 31 at 0.42
+    aheadWait: 1,        // endings let go by after one that was wrong (the singers did not go on to the next slide)
     openConfirm: 2,      // consecutive updates that must agree on an opening (one final segment is enough)
     openScore: 0.6,      // the opening line of a section, looked for once the last one is sung out or the place is lost:
     openEd: 0.42,        // few lines to tell apart, so a misheard one is enough...
@@ -379,6 +384,7 @@
     this._ended = [];        // the last words of the finished pieces, until joinMs after the last of them
     this._endedAt = null;
     this._clock = 0;         // tokens heard so far (counted by how far the tail slid)
+    this._pressedAt = null;  // _clock when the operator last put a slide up, while words from before it are still in the tail
     this._movedAt = -Infinity; // _clock when the cursor last moved
     this._flip = null;       // the last anticipated flip: { to, at }
     this._noAnticipate = false;
@@ -394,6 +400,12 @@
     this.onPosition = opts.onPosition || function () {};
     this.onAdvance = opts.onAdvance || function () {};
     this.onBack = opts.onBack || function () {};
+    // Slide `slide` is nearly sung out: the next one can go up. `slideEnds(lines)` answers a Map of a slide's last line (its
+    // index in `lines`) to the slide; without it the follower waits to hear the next slide's words.
+    this.onEnding = opts.onEnding || null;
+    this._slideEnds = opts.slideEnds ? opts.slideEnds(this.lines, this.lang) : new Map();
+    this._told = null;       // the last ending told: { at: the line, now, quiet: let go by }
+    this._waitEnds = 0;      // endings still to be let go by, after one told wrongly
     this.enabled = true;
   }
 
@@ -405,12 +417,13 @@
     // `line` (its own form of the line): a later slide of the section was put up.
     let at = b.l0;
     if (line) for (let i = b.l0; i < b.l1; i++) if (this.lines[i].s === line) { at = i; break; }
+    this._wentElsewhere(at, now || Date.now());
     this.pos = this.lines[at] ? this.lines[at].wstart : b.start;
     this.blockIdx = blockIdx;
     this.nextLine = at;
     for (let i = 0; i < this.visited.length; i++) this.visited[i] = i < at;
     this.armed = false;
-    this._movedAt = this._clock;
+    this._movedAt = this._pressedAt = this._clock;
     this._lastAdvanceAt = now || Date.now();
     this.confidence = Math.max(this.confidence, 0.5); // trust the human
   };
@@ -520,6 +533,7 @@
     // (a skipped verse, a chorus out of turn) — stop guessing, wait to hear.
     if (reason !== 'anticipate' && this._flip && target !== this._flip.to && now - this._flip.at < 20000) this._noAnticipate = true;
     this._flip = reason === 'anticipate' ? { to: target, at: now } : null;
+    this._wentElsewhere(this.nextLine - 1, now);
     this.blockIdx = target;
     this.armed = false;
     this._lastAdvanceAt = now;
@@ -644,6 +658,7 @@
   // The singers are at line `occ`, out of turn: in another block, or further back in this one (onBack: a block can be several
   // slides, and going back in it is no block change).
   LyricsFollower.prototype._jumpTo = function (occ, e, now, reason) {
+    if (this._told && occ <= this._told.at && this._justTold(now)) return;
     const line = this.lines[occ], back = line.blockIdx === this.blockIdx && occ < this.nextLine - 1;
     this._moveCursor(occ, Math.min(1, e / Math.max(1, line.s.length)));
     this._open = null;
@@ -653,6 +668,7 @@
     else if (back) {
       for (let k = occ + 1; k < this.blocks[this.blockIdx].l1; k++) this.visited[k] = false;   // to be sung again
       this._lastAdvanceAt = now;
+      this._wentElsewhere(occ, now);
       this.onBack({ blockIdx: line.blockIdx, line: line.s, reason });
     }
   };
@@ -734,10 +750,16 @@
     if (!keys.length || !this.lines.length) { this._emit(now); return; }
     // Singing reaches us in short pieces ("Is anyone", then "worthy? Is"): the end of the one just finished is still part of the line.
     if (this._endedAt != null && now - this._endedAt > cfg.joinMs) this._ended = [];
-    const heard = this._ended.concat(keys).slice(-this.tailTokens);
-    if (meta && meta.isFinal) { this._ended = heard; this._endedAt = now; }
+    let heard = this._ended.concat(keys).slice(-this.tailTokens);
     this._clock += slideBy(this._heard, heard);
     this._heard = heard;
+    // What was sung before the operator put a slide up says nothing of where the song is now.
+    if (this._pressedAt != null) {
+      const since = this._clock - this._pressedAt;
+      if (since < heard.length) heard = since > 0 ? heard.slice(-since) : [];
+      else this._pressedAt = null;
+    }
+    if (meta && meta.isFinal) { this._ended = heard; this._endedAt = now; }
     const heardTimes = timed ? timed.slice(-this.tailTokens) : null;
     const wins = this._windows(heard);
     const isFinal = !!(meta && meta.isFinal);
@@ -777,6 +799,7 @@
     }
 
     const moved0 = this.nextLine, block0 = this.blockIdx;
+    if (this._told && moved0 > this._told.at + 1) this._told = null;   // the singers reached it: the early turn was right
     // Another section is entered only on words that fit it better than any line of the song: the lines ahead are not the only ones
     // that can be sung next ("Is anyone worthy", the chorus again, is no reason to go on to "Is He worthy").
     if (fwd && fwd.locked && this.lines[fwd.occ].blockIdx !== this.blockIdx && this._betterElsewhere(wins, fwd)) fwd.locked = false;
@@ -792,7 +815,48 @@
     const fresh = Math.min(heard.length, this._clock - this._movedAt);
     if (fresh > 0 && this.nextLine === moved0 && this.blockIdx === block0) this._goBack(heard.slice(-fresh), now);
     if (this.nextLine !== moved0 || this.blockIdx !== block0 || (fwd && this.pos !== prevPos)) this._movedAt = this._clock;
+    this._tellEnding(now, fwd, heard, isFinal);
     this._emit(now);
+  };
+
+  // A slide put up early stays up as long as any other before the song may take it back.
+  LyricsFollower.prototype._justTold = function (now) {
+    return !!this._told && !this._told.quiet && now - this._told.now < this.cfg.minDwellMs;
+  };
+
+  // The song, or the operator, is at line `occ`: not the one a slide was put up early for, and the rest of the song is waited for.
+  LyricsFollower.prototype._wentElsewhere = function (occ, now) {
+    const told = this._told;
+    if (told && !told.quiet && now - told.now < 20000 && (occ <= told.at || this.lines[occ].blockIdx > this.lines[told.at + 1].blockIdx)) this._waitEnds = this.cfg.aheadWait;
+    this._told = null;
+  };
+
+  // The last line of the slide up is being sung and about a second of it is left: whoever shows the slides can put the next one
+  // up now, so the singers find it there. The place in the song stays where the singers are. The way of turning (words left
+  // against the singers' pace) is Rhema's (docs/THIRD_PARTY.md).
+  LyricsFollower.prototype._tellEnding = function (now, fwd, heard, isFinal) {
+    const cfg = this.cfg, at = this.nextLine - 1, line = this.lines[at], next = this.lines[at + 1], told = this._told;
+    if (!this.onEnding || !line) return;
+    if (told && told.at === at) {
+      // Sung again when the next was due: its last word, then its first ones (words taken back by the recogniser look like a
+      // beginning too, with no end before them). Its slide comes back.
+      const n = cfg.backWords, toks = line.toks, tail = heard.slice(-n - 1);
+      const same = next && toks.slice(0, n).every((k, x) => keyMatch(k, next.toks[x]));   // the next slide begins with these words too
+      const again = !same && toks.length > n && tail.length > n && !this._justTold(now) && keyMatch(tail[0], toks[toks.length - 1]) && toks.slice(0, n).every((k, x) => keyMatch(tail[x + 1], k));
+      if (again && !told.quiet) { this._told = null; this._waitEnds = cfg.aheadWait; this.onBack({ blockIdx: line.blockIdx, line: line.s, reason: 'again' }); }
+      return;
+    }
+    // Only inside a section: what follows one is as often the chorus again as the next on the list (4 early turns in 10 were wrong there).
+    if (!next || next.blockIdx !== line.blockIdx || !this._slideEnds.has(at)) return;
+    if (!fwd || !fwd.locked || fwd.occ !== at || this.confidence < cfg.aheadConf) return;
+    const scale = this.model.cjk ? 2 : 1;
+    const ahead = Math.min(Math.max(cfg.aheadMin * scale, Math.min(cfg.aheadMax * scale, Math.round(this.rate * cfg.aheadSecs))), Math.floor(line.wlen / 2)) + (isFinal ? scale : 0);
+    let left = line.wlen, chars = 0;
+    while (left > 0 && chars + line.toks[line.wlen - left].length <= fwd.e + 1) { chars += line.toks[line.wlen - left].length; left--; }
+    if (left > ahead) return;
+    this._told = { at, now, quiet: this._waitEnds > 0 };
+    if (this._told.quiet) { this._waitEnds--; return; }
+    this.onEnding({ slide: this._slideEnds.get(at) });
   };
 
   // Block-level decisions from the verdict on the best forward line.

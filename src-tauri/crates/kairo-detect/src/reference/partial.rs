@@ -94,9 +94,14 @@ impl PartialResolver<'_> {
         self.resolve_as_said(text, active, allow_bare_number).map(|p| Partial { citation: p.citation.in_kjv_numbering(self.lang), ..p })
     }
 
-    /// "chapter 12 verse 1": both said, the chapter one `book` has.
+    /// "chapter 12 verse 1": both said, the chapter one `book` has. The last one called, as with verses: "chapter three verse five
+    /// and then chapter four verse two" in one breath never got past the first. Not the end of a range ("…to chapter four verse two").
     fn chapter_and_verse(&self, w: &[&str], book: kairo_bible::Book) -> Option<(u32, u32)> {
+        let mut called = None;
         for i in 0..w.len() {
+            if called.is_some() && matches!(w[i.saturating_sub(1)], "to" | "through" | "till" | "until") {
+                continue;
+            }
             if w[i] != "chapter" {
                 continue;
             }
@@ -117,9 +122,9 @@ impl PartialResolver<'_> {
             if n32(ch.value) > self.shape.chapters(book) {
                 continue;
             }
-            return Some((n32(ch.value), n32(v.value)));
+            called = Some((n32(ch.value), n32(v.value)));
         }
-        None
+        called
     }
 
     /// The number at `at` of a verse called in the chapter in play, one put right in the same breath included.
@@ -127,6 +132,32 @@ impl PartialResolver<'_> {
         let said = consume_number(w, at, None)?;
         let right = chapter.and_then(|c| verse_put_right(w, at, self.shape.verses(book, c)));
         Some(right.map_or(said, |r| Num { value: r.value, consumed: r.consumed + 1 }))
+    }
+
+    /// "The first verse", "the last two verses of that chapter": verses of `chapter` called by where they stand in it, and whether
+    /// the chapter was said.
+    fn called_by_position(&self, w: &[&str], book: Book, chapter: u32) -> Option<(u32, Verses, bool)> {
+        for i in 0..w.len().saturating_sub(1) {
+            let of_this_chapter = |k: usize| matches!(get(w, k + 1), "this" | "that" | "the" | "same") && (get(w, k + 2) == "chapter" || get(w, k + 3) == "chapter");
+            let (at, taken) = match super::positions::position_at(w, i) {
+                // "The last two verses" alone are as likely the two just read as the chapter's.
+                Some((Position::LastOf(_), n)) if get(w, i + n) != "of" => continue,
+                // A count of verses said in talk ("the story goes first seven verses which you saw read") isn't a call.
+                Some((Position::First(_), n)) if get(w, i + n) != "of" && !called_to_read(&w[..i]) => continue,
+                Some(said) => said,
+                None if matches!(w[i], "first" | "opening") && w[i + 1] == "verse" => (Position::First(1), 2),
+                None => continue,
+            };
+            let after = i + taken;
+            if get(w, after) == "of" && !of_this_chapter(after) || said_of_the_reading(&w[after..]) {
+                continue;
+            }
+            if let Some((a, b)) = self.shape.verses(book, chapter).and_then(|n| at.verses(n)) {
+                // "…of that chapter" says which chapter.
+                return Some((chapter, if a == b { Verses::One(a) } else { Verses::Span(a, b) }, get(w, after) == "of"));
+            }
+        }
+        None
     }
 
     fn resolve_as_said(&self, text: &str, active: Active, allow_bare_number: bool) -> Option<Partial> {
@@ -143,27 +174,8 @@ impl PartialResolver<'_> {
             return found(chapter, Verses::One(verse), true);
         }
 
-        if let Some(chapter) = active.chapter {
-            for i in 0..w.len().saturating_sub(1) {
-                let of_this_chapter = |k: usize| matches!(get(&w, k + 1), "this" | "that" | "the" | "same") && (get(&w, k + 2) == "chapter" || get(&w, k + 3) == "chapter");
-                let (at, taken) = match super::positions::position_at(&w, i) {
-                    // "The last two verses" alone are as likely the two just read as the chapter's.
-                    Some((Position::LastOf(_), n)) if get(&w, i + n) != "of" => continue,
-                    // A count of verses said in talk ("the story goes first seven verses which you saw read") isn't a call.
-                    Some((Position::First(_), n)) if get(&w, i + n) != "of" && !called_to_read(&w[..i]) => continue,
-                    Some(said) => said,
-                    None if matches!(w[i], "first" | "opening") && w[i + 1] == "verse" => (Position::First(1), 2),
-                    None => continue,
-                };
-                let after = i + taken;
-                if get(&w, after) == "of" && !of_this_chapter(after) || said_of_the_reading(&w[after..]) {
-                    continue;
-                }
-                if let Some((a, b)) = self.shape.verses(book, chapter).and_then(|n| at.verses(n)) {
-                    // "…of that chapter" says which chapter.
-                    return found(chapter, if a == b { Verses::One(a) } else { Verses::Span(a, b) }, get(&w, after) == "of");
-                }
-            }
+        if let Some((chapter, verses, chapter_given)) = active.chapter.and_then(|c| self.called_by_position(&w, book, c)) {
+            return found(chapter, verses, chapter_given);
         }
 
         // The last verse called counts: "go to verse twenty three … I believe from verse twenty three
@@ -186,6 +198,15 @@ impl PartialResolver<'_> {
                 i += 1;
                 continue;
             }
+            // "…seventeen to verse nineteen": the passage's end, its first number said without "verse" (or in the words before these).
+            let opens = (i >= 2 && matches!(w[i - 1], "to" | "through")).then(|| (i.saturating_sub(4)..i - 1).find_map(|k| consume_number(&w, k, None).filter(|n| k + n.consumed == i - 1))).flatten();
+            if let (Some(n), Some(chapter), None) = (opens, active.chapter, last) {
+                if (1..start).contains(&n32(n.value)) {
+                    last = Some((chapter, Verses::Span(n32(n.value), start), false));
+                    i += 1 + v.consumed;
+                    continue;
+                }
+            }
             let mut chapter = active.chapter?;
             // "the next chapter verse one": the chapter after the one in play, said outright.
             let mut moved = false;
@@ -206,8 +227,10 @@ impl PartialResolver<'_> {
                     return None;
                 }
             }
-            if matches!(get(&w, j), "to" | "through") {
-                let mut a = j + 1;
+            // "Verse twenty five and read right through verse thirty four".
+            let to = (j..j + 5).find(|k| !matches!(get(&w, *k), "and" | "read" | "reading" | "go" | "going" | "on" | "right" | "down" | "now" | "all" | "the" | "way")).unwrap_or(j);
+            if matches!(get(&w, to), "to" | "through") {
+                let mut a = to + 1;
                 if matches!(get(&w, a), "verse" | "verses") {
                     a += 1;
                 }

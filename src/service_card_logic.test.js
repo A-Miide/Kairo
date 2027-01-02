@@ -19,12 +19,12 @@ test('no parts: the slim line with its link', () => {
 
 test('before the service: the planned start and the first part', () => {
   const s = cardState(PARTS(), '10:00', at(9, 30), { clock });
-  assert.deepEqual([s.kind, s.title, s.sub, s.button], ['before', 'Starts 10:00', 'Preservice first', 'Start service']);
+  assert.deepEqual([s.kind, s.lead, s.sub, s.button], ['before', '10:00', 'First: Preservice', 'Start service']);
 });
 
 test('before the service with no start time: just the first part', () => {
   const s = cardState(PARTS(), '', at(9, 30), { clock });
-  assert.deepEqual([s.title, s.sub], ['Order of service', 'Preservice first']);
+  assert.deepEqual([s.lead, s.sub], ['Preservice', 'First part']);
 });
 
 test('running: the part, its countdown, the next part and the Next part button', () => {
@@ -33,6 +33,17 @@ test('running: the part, its countdown, the next part and the Next part button',
   const s = cardState(parts, '10:00', at(10, 15, 48));
   assert.deepEqual([s.kind, s.name, s.count, s.next, s.button, s.over], ['running', 'Preservice', '4:12 left', 'Next: Worship', 'Next part', false]);
   assert.equal(Math.round(s.pct), 79);
+});
+
+test('the card says when the service ends, and moves it when a part runs over', () => {
+  assert.equal(cardState(PARTS(), '10:00', at(9, 30), { clock }).ends, 'ends 11:35');
+  assert.equal(cardState(PARTS(), '', at(9, 30), { clock }).ends, '', 'no start time, no end');
+  const parts = PARTS();
+  parts[0] = { ...parts[0], status: 'live', startedAt: at(10, 5) };
+  assert.equal(cardState(parts, '10:00', at(10, 10), { clock }).ends, 'ends 11:40');
+  assert.equal(cardState(parts, '10:00', at(10, 30), { clock }).ends, 'ends 11:45');
+  parts[2].trigger = { params: {} };
+  assert.equal(cardState(parts, '10:00', at(10, 30), { clock }).ends, '', 'a part with no length');
 });
 
 test('over time is said plainly', () => {
@@ -59,15 +70,6 @@ test('the last part says so and finishes', () => {
   assert.deepEqual([s.next, s.button], ['Last part', 'Finish']);
 });
 
-test('the bar takes the colour of the part\u2019s mood, and none without one', () => {
-  const parts = PARTS();
-  parts[1] = { ...parts[1], status: 'live', startedAt: at(10, 20), column: 'm1' };
-  const moodColor = (x) => (x.column === 'm1' ? '#1d4ed8' : null);
-  assert.equal(cardState(parts, '', at(10, 25), { moodColor }).color, '#1d4ed8');
-  parts[1].column = '';
-  assert.equal(cardState(parts, '', at(10, 25), { moodColor }).color, null);
-});
-
 test('a part with no length shows its name and no countdown', () => {
   const parts = [{ id: 'a', name: 'Offering', order: 0, status: 'live', startedAt: at(10), trigger: { params: {} } }];
   const s = cardState(parts, '', at(10, 5));
@@ -77,7 +79,7 @@ test('a part with no length shows its name and no countdown', () => {
 test('stopped between parts: the next one is named; all done: finished', () => {
   const parts = PARTS();
   parts[0] = { ...parts[0], status: 'done', startedAt: at(10), endedAt: at(10, 20) };
-  assert.deepEqual([cardState(parts, '', at(10, 21)).sub, cardState(parts, '', at(10, 21)).button], ['Next: Worship', 'Next part']);
+  assert.deepEqual([cardState(parts, '', at(10, 21)).lead, cardState(parts, '', at(10, 21)).sub, cardState(parts, '', at(10, 21)).button], ['Worship', 'Up next. Service paused', 'Next part']);
   parts.forEach((p) => { p.status = 'done'; p.startedAt = at(10); p.endedAt = at(11); });
   assert.deepEqual([cardState(parts, '', at(12)).kind, cardState(parts, '', at(12)).button], ['done', 'Run again']);
 });

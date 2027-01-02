@@ -303,6 +303,6 @@ function renderQrProps(panel, layer) {
     } catch (e) { toast(String(e.message || e), 'error'); }
   });
   panel.appendChild(section('props', 'QR code',
-    prop('Says', text),
+    prop('Caption', text),
     fieldRow([fieldBtn('Edit design…', () => openQrDialog(layer))])));
 }

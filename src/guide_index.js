@@ -88,7 +88,7 @@
     ['add a countdown timer', 'segment clock stopwatch time new', [['timer', '#segment-add-btn', 'Press Countdown, give it a name and a length, press Add, then press Start on its card.']]],
     ['start a timer', 'countdown run begin stop segment', [['timer', '.timer-card-go', 'Press Start on the timer’s card. Press Stop to end it.']]],
     ['plan the order of service', 'run sheet programme schedule segments card next part start', [['main', '#svp-strip', 'Click the Order of service card to open the editor. Press Start service on it when the service begins, and Next part to move on.']]],
-    ['move to the next part of the service', 'order of service card next part extend five minutes countdown', [['main', '#svp-strip', 'Press Next part on the card. +5 min adds time. The countdown is a guide: you decide when to move on.']]],
+    ['move to the next part of the service', 'order of service card next part extend add time five minutes countdown', [['main', '#svp-strip', 'Press Next part on the card. Add time gives the part more or less time and shows what it moves. The countdown is a guide: you decide when to move on.']]],
     // Themes
     ['make a theme', 'design new look background font colour theme studio', [['main', '#looks-btn', 'Open Theme Studio.'], ['looks', '#new-look-btn', 'Press New for a blank design.']]],
     ['save a theme change to the screens', 'update save held back live badge used by not now', [['looks', '#new-look-btn', 'A theme that is on screen keeps its old look until you press Save, which appears beside New.']]],

@@ -166,6 +166,10 @@ pub struct Screen {
     pub corrected_away: Option<CorrectedAway>,
     /// The verse the operator last put another in place of, and when (settled.rs).
     pub stepped_off: Option<(VerseId, u64)>,
+    /// When the operator last put something up, stepped or cleared (settled.rs).
+    pub operator_at: Option<u64>,
+    /// The verse the operator last took down with Back: its words alone don't bring it straight back.
+    pub taken_down: Option<VerseId>,
     /// People are singing (heard, not a slide): scripture in the lyrics is only offered.
     pub singing: bool,
     /// When the singing check last went off, and when a song last matched what was heard: a song is still going on a while after

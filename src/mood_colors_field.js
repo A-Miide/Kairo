@@ -41,14 +41,17 @@
     const bar = (colors) => { const b = el('span', 'me-blend-bar'); MC().KEYS.forEach(k => { const x = el('span'); x.style.background = colors[k]; b.appendChild(x); }); return b; };
     const colors = o.colors();
     const named = () => {
-      const all = (o.moods || []).concat(slideLooks(), (o.state.blends && o.state.blends.list) || []);
+      const all = (o.moods || []).concat(slideLooks(), (o.state.blends && o.state.blends.list) || [], MC().ownBlend(o.file));   // its own colours have their name at once, before the blends are read
       const hit = colors && all.find(x => same(x.colors, colors));
-      return !colors ? 'None' : hit ? hit.name.replace(/ \(your slides\)$/, '') : `#${colors.main.slice(1).toUpperCase()}`;
+      return !colors ? 'None' : hit ? hit.name.replace(/ \(your slides\)$/, '') : 'Custom';
     };
     const f = button('', 'ts-field me-colors-field', () => open(), 'Choose colours');
     f.setAttribute('aria-haspopup', 'dialog');
     if (colors) f.appendChild(bar(colors)); else f.appendChild(el('span', 'me-blend-bar me-none'));
-    f.append(el('span', 'me-colors-name', named()), el('span', 'ts-props-chevron'));
+    const name = el('span', 'me-colors-name', named());
+    f.append(name, el('span', 'ts-props-chevron'));
+    // A blend read from the background: it has its name once they are read.
+    if (name.textContent === 'Custom') MC().suggestFor(o.file).then(list => { const hit = list.find(x => same(x.colors, colors)); if (hit) name.textContent = hit.name; });
     const open = () => openPopover(f, (pop) => {
       const now = o.colors(), box = el('div', 'me-color-pop');
       const pick = (c) => { closePopover(); o.set(c, true); };

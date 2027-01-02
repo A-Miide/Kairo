@@ -12,8 +12,10 @@ async function planStart(segId) {
 }
 // Next: the segment after the live one starts (which finishes the live one, with its real length recorded);
 // with none left, the live one is finished.
-async function planNext() {
+// `after`: the part that was running when Next was pressed ('': none). Another one by now means it has moved on already.
+async function planNext(after) {
   await loadSegments();
+  if (after !== undefined && after !== (segmentList.find(s => s.status === 'live') || {}).id && (after || segmentList.some(s => s.status === 'live'))) return { ok: true };
   const sorted = [...segmentList].filter(s => s.included !== false || s.status === 'live').sort(bySegmentOrder);
   const liveAt = sorted.findIndex(s => s.status === 'live');
   const next = sorted.slice(liveAt + 1).find(s => s.status === 'pending');
@@ -32,15 +34,30 @@ async function planShow() {
   await sendTimerSegment(live, { timerText: lastPreviewTick?.text });
   return { ok: true };
 }
-async function planExtend(seconds) {
+// `id`: the part it was meant for, when it was picked a moment ago: never given to the one after it.
+async function planExtend(seconds, id) {
   const live = segmentList.find(s => s.status === 'live');
   if (!live) return { ok: false, error: 'Nothing is running' };
+  if (id && live.id !== id) return { ok: false, error: 'That part has already ended.' };
   try {
     const r = await fetchWithTimeout(`${SERVER}/api/segments/${live.id}/extend`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seconds }) });
     const j = await r.json();
     await loadSegments();
     return j.error ? { ok: false, error: kairoErrorText(j, 'Could not extend it') } : { ok: true };
   } catch { return { ok: false, error: 'Could not reach server' }; }
+}
+
+// Another length for the part that is running: it gets the difference, so the countdown says so. Its usual length is kept, as in
+// Order of service.
+async function runFor(live, usualSec, sec) {
+  let more = Math.round(sec - usualSec - (Number(live.extendedSec) || 0));
+  while (more) {
+    const some = Math.max(-3600, Math.min(3600, more));   // the server takes up to an hour at a time
+    const r = await planExtend(some, live.id);
+    if (!r.ok) return r;
+    more -= some;
+  }
+  return { ok: true };
 }
 
 // `create`: a new countdown, named and timed in one go; Add makes it and starts nothing (it may be for later).
@@ -190,20 +207,23 @@ function openSegmentTimePopover(anchor, seg, { autoStart, stage, create } = {}) 
       if (!p) return;
       submitBtn.disabled = true;
       try {
+        const on = !create && !autoStart && p.mode === params.mode && p.mode === 'duration' && segmentList.find(s => s.id === seg.id && s.status === 'live');
+        if (on) {
+          const r = await runFor(on, Number(params.durationSec), p.durationSec);
+          if (r.ok) { closePopover(); renderTimerGrid(); } else { showErr(r.error); submitBtn.disabled = false; }
+          return;
+        }
         if (create) {
           const r = await fetchWithTimeout(`${SERVER}/api/segments`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nameInp.value.trim() || 'Countdown' }),
           });
           const made = (await r.json().catch(() => ({}))).segment;
           if (!r.ok || !made?.id) { showErr('Could not add it. Try again.'); submitBtn.disabled = false; return; }
-          seg = made;
+          seg = made;   // startSegmentNow checks this copy, so it is given the new time below
         }
         await fetchWithTimeout(`${SERVER}/api/segments/${seg.id}`, {
           method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ params: p }),
         });
-        // Mirror onto the in-memory seg so startSegmentNow (which fires a
-        // bare POST /start with no body) validates against the value we
-        // just saved, not a stale one.
         seg.trigger = seg.trigger || {};
         seg.trigger.params = { ...seg.trigger.params, ...p };
         if (autoStart && stage) {
@@ -216,9 +236,6 @@ function openSegmentTimePopover(anchor, seg, { autoStart, stage, create } = {}) 
         closePopover();
         await loadSegments(); renderTimerGrid();
       } catch (e) {
-        // A network/timeout failure here used to reject silently (an
-        // unhandled promise rejection with no visible trace) — the same
-        // "the button just does nothing" symptom, from a different cause.
         showErr('Could not reach the server — ' + (e?.message || 'try again'));
         submitBtn.disabled = false;
       }
@@ -329,6 +346,7 @@ function buildSegmentCard(seg) {
   go.addEventListener('click', (e) => { e.stopPropagation(); toggleSegment(seg, preview); });
   go.addEventListener('dblclick', (e) => e.stopPropagation());
   preview.appendChild(go);
+  const NO_LENGTH = 'No length yet';
   const readout = document.createElement('div');
   readout.className = 'timer-card-readout';
   readout.id = `timer-readout-${seg.id}`;
@@ -342,8 +360,9 @@ function buildSegmentCard(seg) {
           const at = window.KairoServicePlan?.nextAt(p.endAtTime, Date.now());
           return at != null && at > Date.now() ? formatTime((at - Date.now()) / 1000) : '0:00';
         }
-        return '0:00';
+        return NO_LENGTH;
       })();
+  readout.classList.toggle('is-unset', readout.textContent === NO_LENGTH);
   const label = document.createElement('div');
   label.className = 'timer-card-label';
   label.textContent = seg.name;
@@ -439,24 +458,25 @@ document.getElementById('segment-add-btn')?.addEventListener('click', (e) => {
 // re-rendering the whole grid every second.
 // The latest countdown tick, so a countdown sent now starts at the time it has reached.
 let lastPreviewTick = null;
+// As the screens write it (display.html formatMs): whole seconds rounded up, with hours once there are any.
+const timerText = (ms) => (ms < 0 ? '+' : '') + window.KairoServicePlan.clockText(Math.ceil(Math.abs(ms) / 1000));
 let stripTickFailed = false;   // { remainingMs, totalMs, text, at }
 function onTimerAction(msg) {
   const { remainingMs, cleared, totalMs, offScreen } = msg.payload || {};
   try { window.KairoServiceStrip?.tick?.(msg); } catch (err) { if (!stripTickFailed) { stripTickFailed = true; debugLog('render-failed', { where: 'service-strip-tick', msg: String((err && err.message) || err).slice(0, 200) }); } }   // once, not every second
   lastPreviewTick = !cleared && typeof totalMs === 'number' && totalMs > 0
-    ? { remainingMs, totalMs, text: (remainingMs < 0 ? '+' : '') + formatTime(Math.abs(remainingMs) / 1000), at: Date.now() } : null;
+    ? { remainingMs, totalMs, text: timerText(remainingMs), at: Date.now() } : null;
 
   // Past zero the countdown stays up and counts upward ("+0:07", in the overtime colour) until it is stopped,
   // on the real outputs: time being over is shown, not hidden.
   if (!cleared) {
-    const f = (remainingMs < 0 ? '+' : '') + formatTime(Math.abs(remainingMs) / 1000);
     // Output Looks — Timer layer parity for NDI/Syphon (native, non-
     // webview senders — see app.js's wireNdiBridge for why this crosses
     // into app.js's own closure via an exposed hook instead of a direct
     // call). Runs every tick (same per-second granularity already used
     // for the visible UI updates right below) — cheap on the Rust side,
     // just a string + text re-render, no per-tick decode/composite cost.
-    window.KairoNativeOutputs?.pushTimer(offScreen ? '' : f);
+    window.KairoNativeOutputs?.pushTimer(offScreen ? '' : timerText(remainingMs));
     window.KairoMotion?.tick(document, { remainingMs, totalMs, cleared });
   } else {
     // The stop notice of the segment before one that is starting must not blank the new one's timer.
@@ -470,22 +490,10 @@ function onTimerAction(msg) {
   const readoutEl = document.getElementById(`timer-readout-${seg.id}`);
   const previewEl = document.getElementById(`timer-preview-${seg.id}`);
   if (cleared) {
-    // An explicit stop (Stop button, or another segment
-    // starting) — reconcile segments.js's stored status so it doesn't
-    // stay stuck on "live" with nothing actually counting anymore.
-    // Reaching zero on its own no longer counts as "cleared" — the
-    // timer runs into overtime instead of ending, so only a real stop
-    // reconciles status now.
-    // A refused or unanswered request is reported by the app's request watcher (problems.js);
-    // here the timer grid is drawn again from what the server really has, so a stop that didn't
-    // happen doesn't leave the card looking stopped.
+    // Stopped, or another part is starting. The server has already noted which: the list is read again, never answered with
+    // another stop (each window's would take the next part's countdown off the screens).
     const resync = () => loadSegments().then(renderTimerGrid);
-    if (seg.status === 'live') {
-      fetchWithTimeout(`${SERVER}/api/segments/${seg.id}/stop`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ markDone: true }),
-      }).then((r) => { if (!r.ok) flashCardError(seg, 'Could not stop'); }, () => flashCardError(seg, 'Could not reach server'))
-        .then(resync);
-    }
+    if (seg.status === 'live') resync();
     // Belt-and-suspenders: also tell the real output to drop the timer
     // layer, in case this 'cleared' came from the segment itself rather
     // than a Clear-Timer press (which the server already routes).
@@ -504,5 +512,5 @@ function onTimerAction(msg) {
   const warning = !overtime && remainingMs <= 60000;
   previewEl?.classList.toggle('is-overtime', overtime);
   previewEl?.classList.toggle('is-warning', warning);
-  if (readoutEl) readoutEl.textContent = (overtime ? '+' : '') + formatTime(Math.abs(remainingMs) / 1000);
+  if (readoutEl) readoutEl.textContent = timerText(remainingMs);
 }

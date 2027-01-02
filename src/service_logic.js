@@ -80,6 +80,24 @@
     return -1;
   }
 
+  // Where each slide of a song ends in the follower's lines: a Map of the line's index to the slide's. A slide that ends inside a
+  // line (a long one cut in two) has none. `lineKey` is as for slideForLine.
+  function slideEnds(slides, lines, lineKey) {
+    const ends = new Map(), sung = new Map();
+    slides.forEach((s, i) => {
+      const before = sung.get(s.blockIndex) || 0;
+      const upTo = before + lineKey((s.lines || []).join(' ')).length;
+      sung.set(s.blockIndex, upTo);
+      let at = 0;
+      for (const [n, l] of lines.entries()) {
+        if (l.blockIdx !== s.blockIndex) continue;
+        at += l.s.length;
+        if (at === upTo && upTo > before) { ends.set(n, i); break; }
+      }
+    });
+    return ends;
+  }
+
   // 4.9.1 kept a Doxology section in a hidden playlist. It is an ordinary playlist now, so a church's decks stay, each
   // keeping its title as the header it showed on screen; an empty one is dropped.
   function showHiddenPlaylists(all) {
@@ -266,7 +284,7 @@
     return true;
   }
 
-  const API = { pictureLayer, newPictureSlide, pictureSlideLayers, scriptureItem, scriptureTitle, oneDefault, playlistMenuPlan, exportableItems, exportNames, copyPlaylist, slideSeconds, nextTimedSlide, isTimedDeck, removeSlide, takeItems, showHiddenPlaylists, slideForLine, diskRetryDelay, serialSaves, fitsKeepalive, followerChange, playlistKeys, mergeAddedPlaylists, KEEPALIVE_MAX_BYTES };
+  const API = { pictureLayer, newPictureSlide, pictureSlideLayers, scriptureItem, scriptureTitle, oneDefault, playlistMenuPlan, exportableItems, exportNames, copyPlaylist, slideSeconds, nextTimedSlide, isTimedDeck, removeSlide, takeItems, showHiddenPlaylists, slideForLine, slideEnds, diskRetryDelay, serialSaves, fitsKeepalive, followerChange, playlistKeys, mergeAddedPlaylists, KEEPALIVE_MAX_BYTES };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (root) root.KairoServiceLogic = API;
 })(typeof window !== 'undefined' ? window : null);

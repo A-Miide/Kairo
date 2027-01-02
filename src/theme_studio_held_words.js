@@ -50,9 +50,14 @@ const tsHeldWords = (() => {
   // The box is about to be saved: whether the panel is what took the caret, and then where the highlight was.
   function keep(div, layer) {
     if (!pressed) return false;
-    const sel = window.getSelection(), r = sel.rangeCount ? sel.getRangeAt(0) : null;
-    if (r && div.contains(r.startContainer) && div.contains(r.endContainer)) held = { layerId: layer.id, start: count(div, r.startContainer, r.startOffset), end: count(div, r.endContainer, r.endOffset) };
+    const at = spot(div);
+    if (at) held = { layerId: layer.id, ...at };
     return true;
+  }
+  // Where the caret or highlight is in a box, in its letters.
+  function spot(div) {
+    const sel = window.getSelection(), r = sel.rangeCount ? sel.getRangeAt(0) : null;
+    return r && div.contains(r.startContainer) && div.contains(r.endContainer) ? { start: count(div, r.startContainer, r.startOffset), end: count(div, r.endContainer, r.endOffset) } : null;
   }
   // Back to typing, once nothing in the panel is still in use.
   function resume(done) {
@@ -75,5 +80,5 @@ const tsHeldWords = (() => {
     if (type !== 'input') setTimeout(() => resume(done), 0);
   }, true));
   document.addEventListener('focusout', (e) => { if (held && inPanel(e.target)) setTimeout(() => { if (document.activeElement === document.body) resume(); }, 0); });
-  return { keep, paint };
+  return { keep, paint, spot, rangeIn };
 })();

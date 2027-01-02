@@ -119,10 +119,10 @@
     midi: {
       title: 'MIDI', help: 'following the band\'s tracks',
       steps: [
-        { pane: 'midi', sel: group('#midi-source'), title: 'Listen to', text: 'Pick the MIDI device your tracks app sends to.' },
+        { pane: 'midi', sel: group('#midi-source'), title: 'MIDI device', text: 'Pick the MIDI device your tracks app sends to.' },
         { pane: 'midi', sel: '#midi-band-cues', title: 'Band cues', text: 'Turn Band cues on, press Learn, then play that cue from your tracks. A cue moves the song on screen.' },
         { pane: 'midi', sel: '#midi-sections-section', title: 'Section markers', text: 'A note or program change at each section moves the current song to that section.' },
-        { pane: 'midi', sel: '#midi-map-section', title: 'Note map', text: 'Notes can clear layers, choose a playlist or item, put up a slide and run macros.' },
+        { pane: 'midi', sel: '#midi-map-section', title: 'What each note does', text: 'Notes can clear layers, choose a playlist or item, put up a slide and run macros.' },
         { pane: 'midi', sel: '#midi-out-section', title: 'MIDI out', text: 'Cues Kairo sends when a slide or an item goes live: start your tracks or change a keyboard sound.' },
         { pane: 'midi', sel: '#midi-faders-section', title: 'Lighting faders', text: 'Sliders on your controller can set a look or a light. Learn each one here.' },
       ],

@@ -11,7 +11,7 @@
   const { el } = window.KairoUI;
   let overlay = null;
   let grid = null;
-  // The mood that is up, kept in settings.moodUp as { id, before }: `before` is what each screen and canvas it gave a picture had, for
+  // The mood that is up, kept in settings.moodUp as { id, before, bare }: `before` is what each screen and canvas it gave a picture had, for
   // when it is turned off. One whose background was cleared (Clear All, or Kairo opened again) and that holds nothing else is not up;
   // one that still has its picture on a screen is.
   function upId() {
@@ -21,17 +21,20 @@
     const plan = G.columnPlan(c);
     return plan.clips.background && !playing && !Object.keys(settings.layersBefore || {}).length && !stillShown(plan) ? null : id;
   }
-  // A screen or canvas still has the picture this mood gave it by name.
+  // The screens there are; the ones a mood reaches; and the displays set up as a stage monitor, which keep what they have.
+  const allScreens = () => S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null);
+  const audience = () => allScreens().filter(x => x.kind !== 'stage');
+  const keptStages = () => allScreens().filter(x => x.kind === 'stage' && !x.monitor).map(x => x.id);
+  // A screen or canvas still has the picture this mood gave it by name. One removed from the room has none.
   function stillShown(plan) {
     const setup = S().cleanSetup(settings.screenSetup), same = (now, said) => !!(now && said && typeof said === 'object' && now.src === said.src);
-    return Object.entries(plan.screens).some(([id, r]) => same((setup[id] || {}).media, r.media))
+    return Object.entries(plan.screens).some(([id, r]) => same((setup[id] || {}).media, r.media) && allScreens().some(x => x.id === id))
       || canvases().some(cv => same(cv.media, (plan.canvases[cv.id] || {}).media));
   }
   let overlayList = [];   // the overlays the app has, for the Overlay row
   let mediaItems = [];    // the Media Bin's videos and pictures, for the Background and Motion rows
   let clipState = {};     // the clip rows the screens show now: row → clip, or null once cleared
   let clipHeld = {};      // screens a mood left as they are: id → the clip rows they had
-  let confirmDelete = false;
   let screenId = null;    // the screen picked in the room list
   const several = new Set();   // two or more screens picked together (a box dragged round them, Shift, Command or Ctrl)
   let tab = 'room';       // 'room': look and style. 'stage': Stage setup, where each screen and LED piece stands
@@ -85,6 +88,10 @@
     }
     // Saved, put on the outputs, and the parts of the service given their moods back.
     function write(next, was) {
+      // The mood that is up goes with the step: taken down first, or its background would stay with nothing to turn it off.
+      const on = settings.moodUp;
+      let again = false;
+      if (upId() && !G.gridFor(Object.assign({}, settings, { clipGrid: next.clipGrid })).columns.some(c => c.id === on.id)) { putBack(); again = partsAgain(on); }
       const patch = {};
       UNDO_KEYS.forEach(k => { if (JSON.stringify(was[k]) !== JSON.stringify(next[k])) { settings[k] = next[k]; patch[k] = next[k] === undefined ? null : next[k]; } });
       (was.extraDisplays || []).filter(d => !(next.extraDisplays || []).some(x => x.id === d.id)).forEach(d => { if (typeof closeDisplayWindow === 'function') closeDisplayWindow(`kairo-${d.id}`); });
@@ -94,12 +101,14 @@
       grid = G.gridFor(settings);
       if (patch.directorLooks) window.KairoVideoDirector?.reloadLayouts();
       [applyOutputThemes, applyOutputLayers, applyOutputModes, applyOutputKeying, applyOutputFit, applyMonitorLooks, applyOutputShapes, applyOutputCanvases].forEach(fn => fn());
-      const up = fired();
-      if (up && before && JSON.stringify([up.colors, up.cells]) !== JSON.stringify([before.colors, before.cells])) recolour(up);
+      if (again) serviceOn(on);
+      const up = fired(), plays = (c) => JSON.stringify([(c.cells.background || {}).path, (c.cells.background || {}).kind, c.screens, c.canvases, c.every]);
+      if (!up || !before) return;
+      if (plays(up) !== plays(before)) holdEdit(up.id);   // other pictures: they wait for Save, as the edit did
+      else if (JSON.stringify([up.colors, up.cells]) !== JSON.stringify([before.colors, before.cells])) recolour(up);
     }
     function changed(moved) {
       if (moved) {
-        confirmDelete = false;
         if (document.activeElement && overlay.contains(document.activeElement)) document.activeElement.blur();
       }
       render();
@@ -126,29 +135,36 @@
     postClips();
   }
   // Clear everything took the clips off every screen (server clear_layer): a later mood starts from none.
-  function clipsCleared() { clipState = {}; clipHeld = {}; lentBack(); moodGone = null; paintPreviewEmpty(); window.KairoServiceStrip?.redraw(); }
+  function clipsCleared() { clipState = {}; clipHeld = {}; lentBack(); moodGone = null; paintPreviewEmpty(); }
   // What the screens are showing, told by the server when this window opens: a mood put up before it opened is still up.
   function clipsNow(clips) {
     if (Object.keys(clipState).length) return;
     const { '*': all, ...held } = clips || {};
     clipState = Object.assign({}, all);
     clipHeld = held;
-    if (moodGone && !settings.moodUp && Object.values(clipState).some(Boolean)) keepMoodUp(moodGone);   // it was up all along: only this window opened again
+    if (moodGone && !settings.moodUp && Object.values(clipState).some(Boolean)) {   // it was up all along: only this window opened again
+      keepMoodUp(moodGone);
+      if (moodGone.paused) keepServiceMoods(false);
+      const back = Object.fromEntries(Object.entries(lent).filter(([k, v]) => v && JSON.stringify(v) !== JSON.stringify(settings[k])));   // the screens it borrowed are its again
+      if (Object.keys(back).length) { Object.assign(settings, back); saveSettingsPatch(back); if (typeof applyOutputCanvases === 'function') applyOutputCanvases(); }
+      moodGone = null;
+    }
+    noteBare();
     paintPreviewEmpty();
-    window.KairoServiceStrip?.redraw();
   }
   // A mood on every screen borrows the ones with a background of their own. Once no mood's background is up (Clear All, or
   // Kairo opened again) they have their own back. A picture a mood gave one screen by name stays, as it does on Clear All.
   function lentBack() {
     if (Object.values(clipState).some(Boolean)) return;
-    const ids = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage').map(x => x.id);
+    const ids = audience().map(x => x.id);
     const playing = S().withPicture(settings);
+    const was = { screenSetup: settings.screenSetup, screenCanvases: settings.screenCanvases };
     history.aside(() => bringOwnBack(ids, playing));
-    if (settings.moodUp && !upId()) { moodGone = settings.moodUp; keepMoodUp(null); }
+    if (settings.moodUp && !upId()) { moodGone = settings.moodUp; lent = was; keepMoodUp(null); partsAgain(moodGone); } else noteBare();
   }
   // The screens read this too: words put in place over a mood's background go back to the theme's layout once it is gone
   // (screens_logic.js hasBackground).
-  let moodGone = null;
+  let moodGone = null, lent = null;   // and the screens as they were with it up
   function keepMoodUp(up) {
     settings.moodUp = up;
     saveSettingsPatch({ moodUp: up });
@@ -166,6 +182,39 @@
   function backgroundOn(id) {
     const bg = (clipHeld[id] || clipState).background;
     return bg && bg.src ? bg : null;
+  }
+  // The screens with none, whatever mood is up: words on them stay where the theme has them (screens_logic.js hasBackground).
+  function bareNow() {
+    const setup = S().cleanSetup(settings.screenSetup);
+    const ids = audience().map(x => x.id);
+    return ids.filter((id) => { const cv = S().mediaCanvas(canvases(), setup[id] || {}); return !backgroundOn(id) || (cv && !cv.followsMain); });
+  }
+  // Noted again when the backgrounds changed under the mood that is up.
+  function noteBare() {
+    if (!upId()) return;
+    const bare = bareNow();
+    if (JSON.stringify(bare) !== JSON.stringify(settings.moodUp.bare)) keepMoodUp(Object.assign({}, settings.moodUp, { bare }));
+  }
+  // The mood that is up and the picture it has put on a screen ({ screen }) or a canvas ({ canvas, members }): { name, media }, or null.
+  function fromMood({ screen, canvas, members }) {
+    const c = cues().columns.find(x => x.id === upId()), plan = c && G.columnPlan(c);
+    if (!plan) return null;
+    const row = canvas ? S().canvasPlay(plan, canvas.id, members) : S().moodRow(plan, screen, across());
+    if (!row) return null;
+    const main = canvas ? (canvas.followsMain ? backgroundOn(members[0]) : null) : backgroundOn(screen);
+    const mine = canvas ? canvas.media : (S().cleanSetup(settings.screenSetup)[screen] || {}).media;
+    const media = window.KairoMoodLogic.pictureFromMood(row.media, mine, main, plan.clips.background);
+    return media ? { name: c.name, media, off: () => leaveMood(c.id, canvas ? [{ id: members[0], one: canvas, members }].concat(members.filter(id => !across()[id]).map(id => ({ id }))) : [{ id: screen }]) } : null;
+  }
+  // The mood that is up taken off one screen or canvas: as unticked in Moods, at once. The mood stays on the others.
+  function leaveMood(mid, targets) {
+    const c = grid.columns.find(x => x.id === mid);
+    if (!c) return;
+    const next = Object.assign({}, c, window.KairoMoodLogic.setParts(c, targets, 'leave', across()));
+    grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === mid ? next : x)) }));
+    persist();
+    history.aside(() => showEdited(grid.columns.find(x => x.id === mid), targets.flatMap(t => [t.id].concat(t.members || []))));   // only these: other changes still wait for Save
+    render(); window.KairoMoodEditor?.redraw();
   }
   // One at a time, in order: a mood going down and the next going up are two of these, and the last must land last.
   let clipsSent = Promise.resolve();
@@ -221,11 +270,11 @@
     const list = S() ? S().fromSettings(settings, typeof cachedScreens !== 'undefined' ? cachedScreens : [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null) : [];
     Object.keys(screens).forEach((id) => {
       const sc = list.find(x => x.id === id);
-      if (!sc) { msgs.push('A screen this mood sets is no longer in the room.'); return; }
-      layersHome(sc);
+      if (sc) layersHome(sc);
     });
     // A screen on a canvas shows the canvas's picture (fire puts it there), not one of its own.
-    const onOne = Object.values(S().canvasMembers(settings, list.map(x => x.id))).flat();
+    const setupNow = S().cleanSetup(settings.screenSetup);
+    const onOne = Object.values(S().canvasMembers(settings, list.map(x => x.id))).flat().filter(id => !setupNow[id].media);   // one with its own shows that, so the mood's replaces it
     const own = Object.keys(screens).filter(id => screens[id].media !== undefined && list.some(x => x.id === id) && !onOne.includes(id));
     if (own.length) {
       let setup = settings.screenSetup;
@@ -300,6 +349,7 @@
   // empty tile that says what it does. The × on a file clears it: back to the first of `choices`, what there is without one.
   // `said$.shared`: the file is the one every screen has, so there is none of its own to clear.
   const emptyText = (type, every, own) => (type === 'every' ? { none: 'Each screen’s theme background' } : every ? { keep: 'Same as every screen' } : own ? { keep: `Its own: ${mediaName(own)}` } : {});
+  // `said$.mood`: the name of the mood that put the file there, said on the picture.
   function mediaRow(current, choices, take, said$) {
     const file = !!current && typeof current === 'object', onClick = () => openMediaPicker(choices, take);
     const wrap = el('div', 'ss-media');
@@ -311,9 +361,12 @@
     line.append(el('span', 'ss-media-name', said), button(file ? 'Change' : 'Choose', 'ts-field-btn', onClick));
     const frame = el('div', 'ss-media-frame');
     frame.appendChild(tile);
-    if (file && !(said$ || {}).shared) {
-      const x = button('×', 'ss-media-clear', () => take(choices[0][1]), 'Clear the background');
-      x.setAttribute('aria-label', 'Clear the background');
+    if ((said$ || {}).mood) frame.appendChild(el('span', 'ss-media-mood', `From ${said$.mood}`));
+    const off = (said$ || {}).off;
+    if (file && (off || !(said$ || {}).shared)) {
+      const clears = off ? `Take ${said$.mood}’s background off here` : (said$ || {}).clears || 'Clear the background';
+      const x = button('×', 'ss-media-clear', () => (off ? off() : take(choices[0][1])), clears);
+      x.setAttribute('aria-label', clears);
       frame.appendChild(x);
     }
     wrap.append(frame, line);
@@ -482,16 +535,21 @@
   function putUp(c, layersOnly, layersDone) {
     const msgs = [];
     const plan = G.columnPlan(c);
-    // One of the operator's own moods, however it was called: the order of service's moods are off while it is up, and the mood
-    // before it leaves nothing behind.
-    if (!layersOnly && !tableSegments().some(x => x.column === c.id)) {
+    // One of the operator's own moods, however it was called: the order of service's moods wait while it is up (`paused`, and go on
+    // after it), and the mood before it leaves nothing behind.
+    const inService = (id) => tableSegments().some(x => x.column === id), up = upId();
+    const own = !layersOnly && !inService(c.id);
+    // With the service's moods on: the part's mood it takes the place of, to come back after it, or true.
+    const paused = own && (settings.serviceMoods !== false ? (up && inService(up) ? up : true) : (settings.moodUp || {}).paused);
+    if (!own) partsAgain(settings.moodUp);   // a part's mood in the place of one of the operator's own
+    if (own) {
       keepServiceMoods(false);
       if (!plan.clips.background && upId() && upId() !== c.id) putBack();
     }
-    const ids = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage').map(x => x.id);
+    const ids = audience().map(x => x.id);
     const rows = S().moodRows(plan, ids, S().acrossMap(settings, ids));
     const before = pictureBefore(c, plan, ids, rows);
-    if (Object.keys(plan.clips).length) sendClips(plan.clips, plan.every ? ids.filter(id => !rows[id]) : []);
+    if (Object.keys(plan.clips).length) sendClips(plan.clips, (plan.every ? ids.filter(id => !rows[id]) : []).concat(keptStages()));
     // Words and the theme reach every screen from here, Director mode or not. Only the camera needs the Director.
     const d = window.KairoVideoDirector;
     const director = !!(d && d.isShown && d.isShown());
@@ -517,7 +575,7 @@
     // already called the lights and sent the MIDI, so a window that is open does not send it twice.
     if (plan.midiCue && !layersOnly) fireMidi(plan.midiCue, msgs);
     if (plan.sound) fireSound(plan.sound, msgs);
-    settings.moodUp = { id: c.id, before };
+    settings.moodUp = Object.assign({ id: c.id, before, bare: bareNow() }, paused ? { paused } : {});
     settings.moodLast = c.id;
     saveSettingsPatch({ moodUp: settings.moodUp, moodLast: c.id });
     applyOutputStyles();   // words put in place over a background are there again
@@ -542,11 +600,26 @@
   // The mood turned off: every screen has the picture and the content it had before, the lights go back to their look's own colours,
   // and a track the mood started fades out. A lights look or MIDI cue it called stays: there is nothing to say what was there before.
   function takeDown() { if (upId()) history.aside(putBack); }
+  // One of the operator's own moods turned off: the order of service goes on with its moods, if it had them on.
+  function partsAgain(was) { if (was && was.paused) keepServiceMoods(true); return !!(was && was.paused); }
+  function turnOff() {
+    const was = settings.moodUp;
+    takeDown();
+    if (partsAgain(was)) serviceOn(was);
+    render();
+  }
+  // The service's moods go on: the running part's goes up, with the part's own lights look if it has one. Where that gives no
+  // background (or the part has no mood), the one that was up before the operator's own is back under it.
+  function serviceOn(was) {
+    const seg = tableSegments().find(x => x.status === 'live'), mine = cueOf(seg);
+    const kept = cueOf(tableSegments().find(x => x.column && x.column === (was || {}).paused));
+    if (kept && kept !== mine && !(mine && G.columnPlan(mine).clips.background)) fire(mine ? Object.assign({}, kept, { sound: null }) : kept, !!mine);
+    if (mine) fire(seg.light ? Object.assign({}, mine, { light: seg.light }) : mine);
+  }
   // The order of service's moods and the operator's own are never on together. On (as it is to begin with), each part puts its mood
   // up as it starts; off, a part changes neither the screens nor the lights (the server reads this too, start_segment).
   function serviceMoods() {
-    const up = upId();
-    return settings.serviceMoods !== false && (!up || tableSegments().some(x => x.column === up));
+    return settings.serviceMoods !== false;
   }
   function keepServiceMoods(on) {
     if ((settings.serviceMoods !== false) === on) return;
@@ -554,19 +627,15 @@
     saveSettingsPatch({ serviceMoods: on });
   }
   function setServiceMoods(on) {
+    const was = settings.moodUp;
     takeDown();
     keepServiceMoods(on);
-    const live = on && cueOf(tableSegments().find(x => x.status === 'live'));
-    if (live) fire(live);
+    if (on) serviceOn(was);
   }
-  // The order of service card's mood switch (service_strip.js): what it says, and the same off and on as the Moods tab. With no
-  // moods on the parts, it is the switch of one mood: the last one up, or the newest.
+  // Moods turned on or off in words (helper_live.js), the same as in the Moods tab. With no moods on the parts, it is one mood: the
+  // last one up, or the newest.
   const partsHaveMoods = () => tableSegments().some(x => x.included !== false && cues().columns.some(y => y.id === x.column));
   const readyMood = () => { const list = cues().columns; return list.find(x => x.id === settings.moodLast) || list[list.length - 1] || null; };
-  function moodState() {
-    const id = upId(), c = id && cues().columns.find(x => x.id === id), ready = readyMood();
-    return { up: c ? c.name : null, parts: partsHaveMoods(), ready: ready ? ready.name : null, on: serviceMoods() };
-  }
   function setMoods(on) {
     if (on && !partsHaveMoods()) fire(readyMood());
     else setServiceMoods(on);
@@ -582,7 +651,7 @@
     const patch = { screenSetup: setup, screenCanvases: list, moodUp: null };
     Object.assign(settings, patch);
     saveSettingsPatch(patch);
-    const room = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage');
+    const room = audience();
     bringOwnBack(room.map(x => x.id), []);   // a background chosen by hand while the mood was up wins
     room.forEach(layersHome);
     if (typeof applyOutputCanvases === 'function') applyOutputCanvases();
@@ -613,43 +682,53 @@
   }
   // The mood that is up was changed and saved: the pictures and switches that differ from what is on the screens go up, the ones that
   // are the same play on. A screen the mood no longer names gets back what it had.
-  function showEdited(c) {
+  // `only`: just these screens, and nothing else that is waiting for Save.
+  function showEdited(c, only) {
+    const meant = (id) => !only || only.includes(id);
     const { otherPicture } = window.KairoMoodLogic, plan = G.columnPlan(c);
-    const ids = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage').map(x => x.id);
+    const ids = audience().map(x => x.id);
     const rows = S().moodRows(plan, ids, S().acrossMap(settings, ids)), before = pictureBefore(c, plan, ids, rows);
     // Also sent when only who is left alone changed. A screen newly left out has no clip of the mood's, as when it is turned off.
-    const leave = plan.every ? ids.filter(id => !rows[id]) : [], moved = window.KairoMoodLogic.heldChange(clipHeld, leave), other = otherPicture(clipState.background, plan.clips.background);
+    const leftOut = plan.every ? ids.filter(id => !rows[id]) : [], leave = ids.filter(id => (meant(id) ? leftOut.includes(id) : id in clipHeld)).concat(keptStages());
+    const moved = window.KairoMoodLogic.heldChange(clipHeld, leave), other = !only && otherPicture(clipState.background, plan.clips.background);
     if (Object.keys(plan.clips).length && (other || moved.left.length || moved.back.length)) {
       moved.left.forEach(id => { clipHeld[id] = Object.fromEntries(Object.keys(clipState).map(k => [k, null])); });
       sendClips(other ? { background: plan.clips.background } : {}, leave);
     }
     const setup = S().cleanSetup(settings.screenSetup), at = Date.now();
-    const dropped = Object.keys(before.screens).filter(id => !rows[id] || rows[id].media === undefined);
+    const dropped = Object.keys(before.screens).filter(id => meant(id) && (!rows[id] || rows[id].media === undefined));
     if (dropped.length) {
       dropped.forEach(id => { settings.screenSetup = S().withSetup(settings, id, { media: before.screens[id] ? Object.assign({}, before.screens[id], { at }) : null }); delete before.screens[id]; });
       saveSettingsPatch({ screenSetup: settings.screenSetup });
     }
-    const plays = {};
-    Object.entries(S().canvasMembers(settings, ids)).forEach(([cid, members]) => {
-      const cv = canvases().find(x => x.id === cid), p = S().canvasPlay(plan, cid, members);
-      if (cv && p && (otherPicture(cv.media, p.plays === 'media' ? p.media : null) || (p.plays !== 'media' && cv.followsMain !== (p.plays === 'main')))) plays[cid] = p;
+    // A canvas the mood now leaves alone has its own picture again too.
+    const plays = {}, members = S().canvasMembers(settings, ids);
+    const free = Object.keys(before.canvases).filter(cid => (members[cid] || []).some(meant) && !S().canvasPlay(plan, cid, members[cid]));
+    if (free.length) {
+      settings.screenCanvases = canvases().map(cv => { const was = free.includes(cv.id) && before.canvases[cv.id]; return was ? Object.assign({}, cv, was, { media: was.media ? Object.assign({}, was.media, { at }) : null }) : cv; });
+      free.forEach(cid => delete before.canvases[cid]);
+      saveSettingsPatch({ screenCanvases: settings.screenCanvases });
+    }
+    Object.entries(members).forEach(([cid, on]) => {
+      const cv = canvases().find(x => x.id === cid), p = S().canvasPlay(plan, cid, on);
+      if (cv && p && on.some(meant) && (otherPicture(cv.media, p.plays === 'media' ? p.media : null) || (p.plays !== 'media' && cv.followsMain !== (p.plays === 'main')))) plays[cid] = p;
     });
     if (Object.keys(plays).length) applyCanvasPlays(plays);
-    const changed = Object.fromEntries(Object.entries(rows).map(([id, r]) => [id, otherPicture((setup[id] || {}).media, r.media) ? r : Object.assign({}, r, { media: undefined })]));
+    const changed = Object.fromEntries(Object.entries(rows).map(([id, r]) => [id, meant(id) && otherPicture((setup[id] || {}).media, r.media) ? r : Object.assign({}, r, { media: undefined })]));
     if (Object.keys(changed).length) applyScreenLayers(changed, []);
     // A screen the mood now leaves alone gets back what it showed, too.
     const out = new Set(dropped.concat(moved.left).filter(id => !rows[id]));
-    S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => out.has(x.id)).forEach(layersHome);
-    if (dropped.length && typeof applyOutputCanvases === 'function') applyOutputCanvases();
-    settings.moodUp = { id: c.id, before };
+    allScreens().filter(x => out.has(x.id)).forEach(layersHome);
+    if ((dropped.length || free.length) && typeof applyOutputCanvases === 'function') applyOutputCanvases();
+    settings.moodUp = Object.assign({}, settings.moodUp, { id: c.id, before, bare: bareNow() });
     saveSettingsPatch({ moodUp: settings.moodUp });
     applyOutputStyles();
-    recolour(c);
+    if (!only) recolour(c);
   }
   // The mood that is up has new colours: the same pictures ease to them where they play, and the lights with them.
   function recolour(c) {
     const plan = G.columnPlan(c), MC = window.KairoMoodColors;
-    const ids = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage').map(x => x.id);
+    const ids = audience().map(x => x.id);
     const rows = S().moodRows(plan, ids, S().acrossMap(settings, ids));
     // The playing picture with the mood's new colours, or itself when the mood's is another one or they are the same.
     const again = (playing, said) => {
@@ -712,10 +791,10 @@
   // From Settings → Outputs → Advanced screen controls, and anything that needs the room itself.
   // Screens opened on one of its two workspaces: 'room' or 'stage' (Stage setup).
   function openTab(id) {
-    // Leave the mood window first: opened from the order of service, its leaving closes Screens, which must not undo this.
+    // Moods first: it may have a save question to ask.
     leaveMoodsThen(() => { openRoom(); setTab(id); });
   }
-  // Switching tab with the mood window open asks its save question first: dismissing it leaves you where you were.
+  // Leaving Moods asks its save question first: dismissing it leaves you where you were.
   function leaveMoodsThen(go) {
     if (window.KairoMoodWindow) window.KairoMoodWindow.leave(go); else go();
   }
@@ -727,26 +806,29 @@
     if (overlay) render(); else document.getElementById('show-btn')?.click();
   }
   // The order of service editor (service_strip.js) opens a part's mood from outside Screens: the Screens workspace is opened
-  // to host the mood window, and closed again with it. `done` runs when the window is closed. False when the part is not in the
+  // on Moods, with a way back over its list. `done` runs on the way back, or when Screens is closed. False when the part is not in the
   // service as saved (a new row, or one not ticked in yet), where there is no mood to set up.
-  let leaveAfterMoods = false;
-  let afterMoods = null;
+  let wayBack = null;   // { done, outside }: outside, Screens was not open and closes again
   function openMoodsFor(want, done) {
     if (want.part && !tableSegments().some(x => x.id === want.part)) return false;
     const outside = !overlay;
     if (outside) open();
-    leaveAfterMoods = outside;
-    afterMoods = done || null;
+    if (done) wayBack = { done, outside };
     openMoods(want);
     return true;
   }
+  function goBack() {
+    leaveMoodsThen(() => { if (wayBack && wayBack.outside) close(); else backDone(); });
+  }
+  function backDone() {
+    if (!wayBack) return;
+    const { done } = wayBack;
+    wayBack = null;
+    done();
+    render();
+  }
   // The mood a part calls, or null.
   const moodOf = (seg) => (seg && seg.column ? cues().columns.find(x => x.id === seg.column) : null) || null;
-  // Its main colour: the card's bar and the editor's swatch.
-  function moodColor(seg) {
-    const c = moodOf(seg);
-    return c && c.colors && c.colors.main || null;
-  }
   // An output changed somewhere (a sender started, a layer button on the home screen): drawn again, but never under a press.
   let outputsTimer = null;
   let pressing = false;   // a pointer is down on the Screens panel
@@ -836,7 +918,7 @@
       let cards = [];
       if (type === 'display') {
         kind = formSelect(S().KINDS.filter(k => k.id !== 'stage').map(k => [k.id, k.name]), 'audience');
-        form.appendChild(formRow('Kind', kind));
+        form.appendChild(formRow('Type', kind));
       }
       if (plugged) {
         where = formSelect([['', 'Choose later']].concat(screensInOrder().map(s => {
@@ -845,7 +927,10 @@
         })), '');
         const free = S().freeScreen(cachedScreens, Object.values(outputScreenMap()));   // the only screen left: no choice to make
         if (free) where.value = String(free.index);
-        form.appendChild(formRow('Physical screen', where, 'It goes up as soon as you add it.'));
+        const row = formRow('Physical screen', where, ' '), says = () => { row.lastChild.textContent = where.value ? 'It goes up as soon as you add it.' : 'You can choose one later, under Setup.'; };
+        where.addEventListener('change', says);
+        says();
+        form.appendChild(row);
       }
       if (sender) { source = formInput('KAIRO Scripture'); form.appendChild(formRow('Name others see', source)); }
       if (type === 'decklink') {
@@ -913,10 +998,35 @@
   const inPanel = (sel) => overlay && overlay.querySelector(`.ls-props ${sel}`);
   const setupPage = () => { if (page !== 'Setup') { page = 'Setup'; render(); } };
   const nameField = () => { setupPage(); const i = inPanel('input[type="text"]'); if (i) { i.focus(); i.select(); } };
-  const showsMenu = (ids) => S().LAYERS.map(l => {
-    const on = ids.every(id => (screens.find(x => x.id === id) || { shows: { layers: {} } }).shows.layers[l.id]);
-    return { label: l.name, selected: on, onClick: () => { ids.forEach(id => setOutputLayer(id, l.id, !on)); readRoom(); render(); } };
-  });
+  // One kind of content on some screens: who can show it (Settings' own rule, app_outputs.js ocChipState), how many do, and why
+  // none can. A switch reaches only the screens it works on.
+  function layerOn(ids, l) {
+    const map = outputLayerMap(), words = outputTextOnlyMap();
+    const all = ids.map(id => ({ id, st: ocChipState({ key: l.id }, outputOf({ id }) || { id, type: 'display' }, map, words) }));
+    const can = all.filter(x => !x.st.disabled), n = can.filter(x => x.st.on).length;
+    return { can: can.length, n, on: !!n && n === can.length, why: can.length || !all.length ? '' : all[0].st.why,
+      set: (v) => { can.forEach(x => setOutputLayer(x.id, l.id, v)); readRoom(); render(); } };
+  }
+  function layerSwitch(ids, l) {
+    const at = layerOn(ids, l), f = toggleField(l.name, at.on, at.set, at.why);
+    f.querySelector('input').disabled = !at.can;
+    return f;
+  }
+  // An LED wall in pieces: where the videos and pictures sent to it play.
+  function mediaWhere(sc) {
+    const own = S().cleanSetup(settings.screenSetup)[sc.id] || {};
+    if (!(own.panels || []).length || !layerOn([sc.id], { id: 'media' }).on) return null;
+    const pick = el('select', 'ts-select');
+    pick.append(new Option('The words piece', ''), new Option('The whole wall', 'all'));
+    pick.value = own.mediaAcross ? 'all' : '';
+    pick.addEventListener('change', () => savePieces(S().withSetup(settings, sc.id, { mediaAcross: pick.value === 'all' })));
+    pick.setAttribute('aria-label', 'Media plays on');
+    const row = prop('Plays on', pick);
+    row.title = 'Videos and pictures you send. A mood’s background always fills the wall.';
+    return row;
+  }
+  const showsMenu = (ids) => S().LAYERS.map(l => ({ l, at: layerOn(ids, l) })).filter(x => x.at.can)
+    .map(({ l, at }) => ({ label: l.name, selected: at.on, onClick: () => at.set(!at.on) }));
   // On or off as the output's own switch does it (app_outputs.js buildOutputRowToggle).
   function sendTo(ids, on) {
     ids.forEach(id => {
@@ -946,7 +1056,7 @@
         const del = inPanel('.display-output-del');
         if (!del) return;
         del.scrollIntoView({ block: 'center' });
-        confirmDeletePopover(del, `Remove “${sc.name}”?`, () => del.click());
+        del.click();   // it asks first
       } }]);
     }
     return menu;
@@ -965,7 +1075,7 @@
     if (focus !== 'canvas' || canvasId !== c.id) pickCanvas(c.id);
     const styled = Object.values(across()).find(a => a.canvas.id === c.id);
     return [
-      [{ label: 'Rename', onClick: nameField }, { label: 'Choose background', onClick: () => inPanel('.ss-media-tile')?.click() }].concat(styled ? [{ label: 'Style this canvas', onClick: () => styleScreen(styled.lead) }] : []),
+      [{ label: 'Rename', onClick: nameField }, { label: 'Choose background', disabled: !c.spans, onClick: () => inPanel('.ss-media-tile')?.click() }].concat(styled ? [{ label: 'Style this canvas', onClick: () => styleScreen(styled.lead) }] : []),
       [{ label: 'One picture across them', selected: c.spans, onClick: () => editCanvas(c.id, { spans: !c.spans }) }, { label: 'Words across them', selected: c.shares, disabled: !c.spans, onClick: () => editCanvas(c.id, { shares: !c.shares }) }],
       [{ label: 'Delete canvas', danger: true, onClick: () => { const row = overlay.querySelector('.ls-col .ls-look.active'); confirmDeletePopover(row, `Delete “${c.name}”?`, () => deleteCanvas(c.id)); } }],
     ];
@@ -981,29 +1091,69 @@
   const pickCanvas = (id) => { canvasId = id; focus = 'canvas'; render(); };
   const newCanvasId = () => 'canvas-' + Math.random().toString(36).slice(2, 8);
   function saveCanvases(list, setup) {
-    const patch = { screenCanvases: list };
+    const patch = { screenCanvases: list }, was = across();
     settings.screenCanvases = list;
     if (setup) { settings.screenSetup = setup; patch.screenSetup = setup; }
     saveSettingsPatch(patch);
     if (typeof applyOutputCanvases === 'function') applyOutputCanvases();
     if (setup && typeof applyOutputShapes === 'function') applyOutputShapes();
     paintPreviewEmpty();   // a background added or taken off changes whether "Nothing on screen" shows
-    readRoom(); render();
+    readRoom();
+    leftOutStill(was);
+    noteBare();
+    render();
   }
   const across = () => S().acrossMap(settings, screens.map(x => x.id));   // the screens showing one picture, words and all
+  // A canvas left out of a mood: a screen that no longer shares its words is left out by itself.
+  function leftOutStill(was) {
+    const now = across(), alone = Object.entries(was).filter(([id]) => !now[id]);
+    const out = (c) => alone.filter(([id, a]) => ((c.canvases || {})[a.canvas.id] || {}).leave && !((c.screens || {})[id] || {}).leave).map(([id]) => [id, { layers: {}, leave: true }]);
+    if (!cues().columns.some(c => out(c).length)) return;
+    grid = G.normalize(Object.assign({}, cues(), { columns: cues().columns.map(c => Object.assign({}, c, { screens: Object.assign({}, c.screens, Object.fromEntries(out(c))) })) }));
+    persist();
+  }
+  // A screen about to be removed: off its canvas, out of the moods, and its own settings go.
+  function screenRemoved(id) {
+    readRoom();
+    if ((screens.find(x => x.id === id) || {}).canvas) setScreenCanvas(id, null);
+    const without = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => k !== id)), up = settings.moodUp;
+    const patch = { screenSetup: without(settings.screenSetup), screenStyles: without(settings.screenStyles), layersBefore: without(settings.layersBefore) };
+    if (up && up.before) patch.moodUp = Object.assign({}, up, { before: Object.assign({}, up.before, { screens: without(up.before.screens) }) });
+    Object.assign(settings, patch);
+    saveSettingsPatch(patch);
+    if (!cues().columns.some(c => id in (c.screens || {}))) return;
+    grid = G.normalize(Object.assign({}, cues(), { columns: cues().columns.map(c => Object.assign({}, c, { screens: without(c.screens) })) }));
+    persist();
+  }
   const editCanvas = (id, change) => saveCanvases(canvases().map(c => (c.id === id ? S().cleanCanvas(Object.assign({}, c, change)) : c)));
   // A canvas from screens that are on none: one picture, each showing its part, left to right. A screen's own background
   // would win over the canvas, so the first one found becomes the canvas's and the screens let go of theirs.
+  const howMany = (n) => `${n} ${n === 1 ? 'screen' : 'screens'}`;
   function makeCanvas(name, ids, size) {
     const w = S().sideBySide(ids.map(id => screens.find(sc => sc.id === id)));
     const setup = S().cleanSetup(settings.screenSetup);
-    const media = ids.map(id => setup[id] && setup[id].media).find(Boolean) || null;
-    const c = S().cleanCanvas(Object.assign({ id: newCanvasId(), name, width: w.width, height: w.height, media }, size));
+    // With a mood up: what each had before it. The mood's own picture is not theirs to give.
+    const up = upId() && settings.moodUp.before.screens, inMood = up && ids.some(id => id in up);
+    const media = ids.map(id => (up && id in up ? up[id] : setup[id] && setup[id].media)).find(Boolean) || null;
+    const c = S().cleanCanvas(Object.assign({ id: newCanvasId(), name, width: w.width, height: w.height, media: inMood ? null : media }, size));
     ids.forEach(id => { setup[id] = Object.assign({ kind: null, shape: S().cleanShape(null), plan: null }, setup[id], { media: null, canvas: { id: c.id, part: w.parts[id] } }); });
     canvasId = c.id; focus = 'canvas';
-    settings.screenStyles = S().withScreenStyle(settings, ids, { media: null });   // their pictures are the canvas's now
+    ids.forEach(id => keepOwn(id, null));
     keepOwn(c.id, media);
+    if (inMood) {   // the mood's picture stays up across them, and the canvas has its own after it
+      const before = settings.moodUp.before;
+      keepMoodUp(Object.assign({}, settings.moodUp, { before: Object.assign({}, before, { canvases: Object.assign({}, before.canvases, { [c.id]: { media, followsMain: true } }) }) }));
+    }
     saveCanvases(canvases().concat(c), setup);
+    playTogether(ids);
+    noteBare();
+  }
+  // The screens of a canvas play one picture: one the mood that is up had left as it was joins the others.
+  function playTogether(ids) {
+    const held = ids.filter(id => clipHeld[id]);
+    if (!held.length || held.length === ids.length) return;
+    held.forEach(id => { delete clipHeld[id]; });
+    postClips();
   }
   // New canvas: its name, the screens on it and its size, which fits the screens until another is typed.
   function openNewCanvas() {
@@ -1053,6 +1203,7 @@
       list = list.map(c => (c.id === id ? S().cleanCanvas(Object.assign({}, c, { width: r.width, height: r.height })) : c));
     });
     saveCanvases(list, setup);
+    if (cid) { playTogether(S().canvasMembers(settings, screens.map(x => x.id))[cid] || []); noteBare(); }
   }
   // Overlapping projectors: each shared edge fades so the light adds up even (0 packs them side by side again).
   function setOverlap(c, overlap) {
@@ -1062,8 +1213,20 @@
   }
   function deleteCanvas(id) {
     const setup = S().cleanSetup(settings.screenSetup), { media } = canvases().find(c => c.id === id) || {};
-    // Its screens keep the picture it had, each showing all of it.
-    Object.values(setup).forEach(x => { if (x.canvas && x.canvas.id === id) { x.canvas = null; x.media = x.media || media || null; } });
+    // Its screens keep the picture it had, each showing all of it: the one chosen by hand, and the one they go back to after the
+    // mood that is up.
+    const on = Object.keys(setup).filter(k => setup[k].canvas && setup[k].canvas.id === id), hand = chosenFor(id), up = upId() && settings.moodUp, had = up && up.before.canvases[id];
+    const mine = on.filter(k => !setup[k].media);
+    on.forEach(k => { setup[k].canvas = null; setup[k].media = setup[k].media || media || null; });
+    const styles = Object.assign({}, settings.screenStyles);
+    delete styles[id];
+    settings.screenStyles = hand ? S().withScreenStyle(Object.assign({}, settings, { screenStyles: styles }), mine, { media: hand }) : styles;
+    const patch = { screenStyles: settings.screenStyles };
+    if (had) {
+      const { [id]: _gone, ...others } = up.before.canvases;
+      patch.moodUp = settings.moodUp = Object.assign({}, up, { before: { screens: Object.assign({}, up.before.screens, Object.fromEntries(mine.map(k => [k, had.media]))), canvases: others } });
+    }
+    saveSettingsPatch(patch);
     canvasId = null; focus = 'screen';
     saveCanvases(canvases().filter(c => c.id !== id), setup);
   }
@@ -1097,7 +1260,7 @@
     gs.forEach(g => {
       const all = focus === 'several' && several.size === g.ids.length && g.ids.every(id => several.has(id));
       const head = button('', 'ls-look ss-grouprow' + (all ? ' active' : ''), () => pickScreens(all ? [] : g.ids), `Pick all of ${g.name}`);
-      head.append(el('span', 'ls-look-name', g.name), el('span', 'ss-dim', `${g.ids.length} screens`));
+      head.append(el('span', 'ls-look-name', g.name), el('span', 'ss-dim', howMany(g.ids.length)));
       onRightClick(head, () => { if (!all) pickScreens(g.ids); return severalMenu(); });
       list.appendChild(head);
       g.ids.forEach(id => list.appendChild(rowOf(screens.find(x => x.id === id), true)));
@@ -1121,7 +1284,7 @@
       cs.forEach(c => {
         const row = button('', 'ls-look' + (c.id === canvasId && focus === 'canvas' ? ' active' : ''), () => pickCanvas(c.id));
         onRightClick(row, () => canvasMenu(c));
-        row.append(el('span', 'ls-look-name', c.name), el('span', 'ss-dim', `${onCanvas(c.id).length} screens`));
+        row.append(el('span', 'ls-look-name', c.name), el('span', 'ss-dim', howMany(onCanvas(c.id).length)));
         cl.appendChild(row);
       });
       if (wall) cl.appendChild(button(`Join ${wall.ids.length} screens into one picture`, 'ls-look ss-suggest', () => makeCanvas(`Canvas ${canvases().length + 1}`, wall.ids), 'One picture across them, each showing its part'));
@@ -1156,11 +1319,12 @@
       row(sc.name, on && !(ps.length && panelId), ps.length ? `${ps.length} pieces` : sc.kind === 'wall' ? 'LED wall' : '', () => { panelId = null; pickScreen(sc.id); });
       if (ps.length) list.append(...window.KairoLedWall.rows(ledCtx(sc.id)));
     });
-    shownCanvases.forEach(c => row(c.name, focus === 'canvas' && canvasId === c.id, `${onCanvas(c.id).length} screens`, () => pickCanvas(c.id)));
+    shownCanvases.forEach(c => row(c.name, focus === 'canvas' && canvasId === c.id, howMany(onCanvas(c.id).length), () => pickCanvas(c.id)));
     col$.appendChild(list);
     return col$;
   }
-  // Above the stage: the photo, the rows, the numbers; with an LED wall picked, the stage or its feed.
+  const inFeed = () => tab === 'stage' && !scan && feedOn && wallPicked();
+  // On the floor, along its top: the photo, the rows, the numbers; with an LED wall picked, the stage or its feed.
   function stageTools() {
     const bar = el('div', 'ss-tools'), left = el('div', 'ss-tools-side'), right = el('div', 'ss-tools-side');
     if (wallPicked()) {
@@ -1184,6 +1348,12 @@
     bar.append(left, right);
     return bar;
   }
+  // The LED processor's feed, on the same floor as the stage.
+  function feedFloor(id) {
+    const box = el('div', 'ss-feed ls-floor');
+    box.append(stageTools(), window.KairoLedWall.feed(ledCtx(id)));
+    return box;
+  }
   // Each LED piece lit with its number, name and size, on every wall, to check them against the processor.
   function showNumbers(on) {
     if (!on && !numbersOn) return;
@@ -1202,7 +1372,7 @@
     box.appendChild(kindHeader(cv ? 'canvas' : 'screen', (cv || sc).name));
     if (sc && !(canMap(sc) && panelId)) box.appendChild(section('Screen', ...kindRows(sc)));
     if (sc && canMap(sc)) { box.append(...window.KairoLedWall.props(ledCtx(sc.id))); return box; }
-    box.appendChild(section('Place', hint('Drag it to where it stands, seen from the seats. Pull its corner to make it bigger or smaller beside the others.')));
+    box.appendChild(section('Position on stage', hint('Drag it to where it stands, seen from the seats. Pull its corner to make it bigger or smaller beside the others.')));
     return box;
   }
   // No screens yet: the middle says what to do and has the button, as Lights does.
@@ -1211,7 +1381,7 @@
     none.append(el('p', 'setting-hint', 'Add the screens in your room: projectors, TVs, LED walls, stage monitors.'), button('Add a screen', 'modal-btn primary', () => openAddScreen()));
     return none;
   }
-  // The mood window (mood_window.js): `want` is { part } or { mood }. Opened from the Moods tab or a part's Mood in the editor.
+  // Moods (mood_window.js): `want` is { part } or { mood }. Opened from the Moods tab or a part's Mood in the editor.
   function openMoods(want) { window.KairoMoodWindow?.open(moodWindowCtx(), want); }
   // A screen's own style (Style this screen), shared by the screens of one picture.
   // `inMood`: as a mood has it, whether or not one is up.
@@ -1223,7 +1393,7 @@
   }
   // The theme a screen draws its words with (set in Room), with the screen's own text style laid on.
   // `over`: what the background behind asks of the words (mood_colors.js overOf). `back`: the screen has a background of its own.
-  const themeOf = (sc, over, back) => S().styleLook(plainTheme(sc, over, back), ownStyle(sc, true).words, window.KAIRO_DESIGN_W || 1920, window.KAIRO_DESIGN_H || 1080);
+  const themeOf = (sc, over, back) => S().styleLook(plainTheme(sc, over, back), ownStyle(sc, back).words, window.KAIRO_DESIGN_W || 1920, window.KAIRO_DESIGN_H || 1080);
   const plainTheme = (sc, over, back) => {
     const W = window.KAIRO_DESIGN_W || 1920, H = window.KAIRO_DESIGN_H || 1080, look = setTheme(sc);
     return S().wordsOver(back ? S().wordsCentred(look, W, H) : look, over, W, H);
@@ -1259,14 +1429,14 @@
     if (!overlay) grid = G.gridFor(settings);
     return moodWindowCtx();
   }
+  function holdEdit(mid, seen = true) {
+    window.KairoLiveEdit.edited(`mood:${mid}`, seen, () => { if (mid === upId()) history.aside(() => showEdited(grid.columns.find(x => x.id === mid))); });
+  }
   // What the mood window works with: the parts of the service, the moods, the room, and the pickers the controls share.
   function moodWindowCtx() {
     return {
       el, button, closeButton, section, prop, mediaRow, openMediaPicker, sizeOf, lightsState, makeLightsFollow, openLights, lightLookRow, soundSections,
       backgroundChoices, emptyText, themeOf,
-      plainTheme, wordsOf: (sc) => ownStyle(sc, true).words,
-      // The slide the preview shows: the one on the screens, else one from the open playlist.
-      slide: () => { const now = liveOn(screens.map(x => x.id)); return now && !now.song && !now.bible && (now.image || now.look) ? now : window.KairoService?.sampleSlide?.(['slides']) || null; },
       segments: tableSegments,
       columns: () => grid.columns,
       mood: (mid) => grid.columns.find(x => x.id === mid) || null,
@@ -1277,24 +1447,22 @@
         grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === mid ? Object.assign({}, x, change) : x)) }));
         persist();
         // Held until Save (at once when the mood had nothing up yet), and sent only if that mood is still the one up then (another may have fired meanwhile).
-        if (mid === upId()) window.KairoLiveEdit.edited(`mood:${mid}`, seen, () => { if (mid === upId()) history.aside(() => showEdited(grid.columns.find(x => x.id === mid))); });
+        if (mid === upId()) holdEdit(mid, seen);
       },
       room: () => { readRoom(); return screens.filter(x => x.kind !== 'stage'); },
+      monitors: () => screens.filter(x => x.kind === 'stage'),
+      // Where Room has each screen, on a floor W by H: { height, spot(screen) }.
+      floor: (W, H) => { const items = roomItems(), plan = S().floorPlan(items, W, H, stagePhoto()); return { height: plan.height, spot: (sc) => S().floorSpot(plan, items, sc.id, !!sc.one) }; },
       across,
       fire: (c) => fire(c),
-      takeDown, serviceMoods, setServiceMoods,
+      takeDown: turnOff, pausedBy: () => ((settings.moodUp || {}).paused ? (grid.columns.find(x => x.id === upId()) || {}).name : ''), serviceMoods, setServiceMoods, styleScreen,
       ready: () => (readyMood() || {}).id,
       blankMood: (name) => { const c = G.newColumn({ columns: [] }, name).columns[0]; return Object.assign(c, { every: { layers: {} } }); },
       partTimes, chosenFor,
       setPartMood, moodForPart, newMood, duplicateMood, deleteMood,
-      confirmDelete: (anchor, c, then) => confirmDeletePopover(anchor, `Delete “${c.name}”?`, then),
-      closed: () => {
-        render();
-        const done = afterMoods;
-        afterMoods = null;
-        if (leaveAfterMoods) { leaveAfterMoods = false; close(); }
-        if (done) done();
-      },
+      confirmDelete: (anchor, c, then) => confirmDeletePopover(anchor, window.KairoMoodLogic.deleteQuestion(c, tableSegments()), then),
+      host: () => overlay.querySelector('.ls-panel'), tabs: stageBar, nothingPicked, back: () => (wayBack ? goBack : null),
+      closed: render,
     };
   }
   // ── Style this screen: the mood editor on one screen (or the canvas it shares a picture with), kept as the screen's own ──
@@ -1387,9 +1555,10 @@
       room: () => { find(); return screens.filter(x => ids().includes(x.id)).map(alone); },
       backgroundChoices: (type) => (type === 'canvas' ? [['Same as main', 'main'], ['Nothing', 'none']] : [[sameAs(), undefined]]),
       emptyText: () => { const own = mineNow() ? null : chosenFor(shared() ? shared().canvas.id : id); return { keep: own ? `${mediaName(own)}, after this mood` : sameAs() }; },
+      fromMood: () => { const a = shared(); return fromMood(a ? { canvas: a.canvas, members: a.members } : { screen: id }); },
       live: () => liveOn(ids()),
       onScreen: onScreenNow,
-      closed: () => render(),
+      closed: () => { render(); window.KairoMoodWindow?.redraw(); },   // Moods shows each screen with its style
       revertHeld: revertHeldStyle,
     };
     function sameAs() { const sc = find(), c = sc && !shared() && beside(sc); return c ? `Same as ${c.name}` : 'Same as main'; }
@@ -1443,30 +1612,66 @@
     const r = o && typeof monitorResolution === 'function' ? monitorResolution(o) : null;
     return { w: (r && r.w) || sc.size.width || 1920, h: (r && r.h) || sc.size.height || 1080 };
   }
-  // Words or a picture on the output page itself (same origin, so its document can be read).
+  // Words, a timer or a picture on the output page itself (same origin, so its document can be read).
   function hasLiveContent(frame) {
     let doc = null;
     try { doc = frame && frame.contentDocument; } catch { return false; }
     if (!doc || !doc.body) return false;
     try { if (frame.contentWindow.KairoOutputNow && frame.contentWindow.KairoOutputNow()) return true; } catch { /* still loading */ }
-    if ([...doc.querySelectorAll('[data-binding="verse"],[data-binding="verse_translated"]')].some(n => n.textContent.trim())) return true;
+    // A countdown, a Monitor's clock and a message are on the screen as much as a verse is.
+    if ([...doc.querySelectorAll('[data-binding="verse"],[data-binding="verse_translated"],#timer-layer,#area-layer > *,#monitor-look [data-binding],.cv-clock,.cv-timer')].some(n => n.textContent.trim() && n.offsetWidth > 0 && n.ownerDocument.defaultView.getComputedStyle(n).visibility !== 'hidden')) return true;
     return [...doc.querySelectorAll('video, img')].some(m => m.offsetWidth > 0 && (m.currentSrc || m.src));
   }
   // Why a screen shows what it shows, in one line: the mood up, its picture, its words.
   function whyText(sc, part) {
     const seg = tableSegments().find(x => x.status === 'live');
-    // The mood that is up. Before any has gone up in this window, the part's own.
-    const up = upId(), left = !!(up && clipHeld[sc.id]), mood = up ? !left && grid.columns.find(x => x.id === up) : cueOf(seg);
+    const up = upId(), putUp = up && grid.columns.find(x => x.id === up), left = !!(putUp && (clipHeld[sc.id] || !S().moodRow(G.columnPlan(putUp), sc.id, across()))), mood = !left && putUp;
     if (sc.kind === 'stage') return 'Its own design. Moods don’t change it';
     const own = (S().cleanSetup(settings.screenSetup)[sc.id] || {}).media;
     const cv = part ? S().mediaCanvas(canvases(), sc) : null;
-    const pic = own ? mediaName(own) : cv && cv.media ? mediaName(cv.media) : (cv && !cv.followsMain) || (left && !backgroundOn(sc.id)) ? 'No picture' : 'Main background';
+    const pic = own ? mediaName(own) : cv && cv.media ? mediaName(cv.media) : cv && !cv.followsMain ? 'No picture' : left && backgroundOn(sc.id) ? 'Left as it was' : backgroundOn(sc.id) ? mediaName(backgroundOn(sc.id)) : mood && ((mood.cells || {}).background || {}).kind === 'none' ? 'No picture' : themeBackHere(sc) ? 'Theme background' : 'No background';
     // Slides and songs with their words and pictures both hidden here (Style this screen) show nothing: the caption says so.
     const hide = ((S().cleanScreenStyles(settings.screenStyles)[sc.id] || {}).words || {}).hide || [];
     const bare = sc.shows.layers.slide && hide.includes('words') && hide.includes('pictures');
-    const on = ['bible', 'slide', 'timer'].filter(k => sc.shows.layers[k] && !(bare && k === 'slide')).map(layerName);
-    const back = seg && !cueOf(seg) && chosenFor(part ? (sc.canvas || {}).id : sc.id);   // the part has no mood: the screen is on its own again
-    return [mood && !back ? mood.name : '', pic, on.length ? on.join(', ') : 'No words', bare ? `${layerName('slide')} hidden` : ''].filter(Boolean).join(' · ');
+    const on = ['bible', 'slide', 'timer', 'media'].filter(k => layerOn([sc.id], { id: k }).on && !(bare && k === 'slide')).map(layerName);
+    const back = serviceMoods() && seg && !cueOf(seg) && chosenFor(part ? (sc.canvas || {}).id : sc.id);   // the part has no mood: the screen is on its own again
+    return [mood && !back ? mood.name : '', pic, on.length === 4 ? 'Shows everything' : on.length ? on.join(', ') : 'No words', bare ? `${layerName('slide')} hidden` : ''].filter(Boolean).join(' · ');
+  }
+  // With nothing up a screen shows its theme, dimmed, with words to stand in for a verse; a mood's theme and colours are in it while
+  // one is up. What is live is never dimmed, and hides this (ss-live-up).
+  const IDLE = { verseText: 'For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.', referenceText: 'John 3:16', translatedText: '' };
+  // `size`: one piece of an LED wall, often too narrow for the theme as it was drawn: its background alone.
+  function idleLook(sc, size) {
+    const layers = (sc.shows || {}).layers || {}, look = themeOf(sc, null, false);
+    if (!look) return null;
+    const noWords = !!size || (layers.bible === false && layers.slide === false);
+    return Object.assign({}, look, size ? { canvasSize: size } : {}, { layers: (look.layers || []).filter(l => l.type === 'background' || !noWords) });
+  }
+  // Whether the theme's own background comes with the words on a screen.
+  function themeBackHere(sc) {
+    const look = setTheme(sc);
+    return !!look && (look.layers || []).some(l => l.type === 'background' && l.visible !== false);
+  }
+  function idleBox() {
+    const air = el('div', 'ss-pic ss-air'), host = el('div', 'ss-idle');
+    air.append(host, el('span', 'ss-idle-note', 'Nothing on screen'));
+    air._paint = () => {
+      const paint = window.KairoService && window.KairoService.paintLookLayers;
+      if (!paint || !host.clientWidth || !host.clientHeight) return;
+      const key = `${host.clientWidth}x${host.clientHeight}|${air._key}`;
+      if (host._drawn === key) return;
+      host._drawn = key;
+      if (air._look) paint(host, air._look, {}, IDLE, { still: true }); else host.replaceChildren();
+    };
+    new ResizeObserver(air._paint).observe(air);
+    return air;
+  }
+  function updateIdle(b, sc, size) {
+    const air = b.querySelector(':scope > .ss-air');
+    if (!air) return;
+    air._look = idleLook(sc, size);
+    air._key = JSON.stringify(air._look);
+    air._paint();
   }
   function screenBox(sc) {
     const b = el('div', 'ss-scr');
@@ -1475,8 +1680,7 @@
     onRightClick(b, () => screenMenu(screens.find(x => x.id === sc.id) || sc));
     onDoubleClick(b, sc);
     b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pickScreen(sc.id, e); } });
-    // With nothing up the screen is black and says so, like the main preview; what is live hides it (ss-live-up).
-    b.append(el('div', 'ss-pic ss-air', 'Nothing on screen'), el('span', 'ss-tag', ''), el('span', 'ss-grip', ''));
+    b.append(idleBox(), el('span', 'ss-tag', ''), el('span', 'ss-grip', ''));
     return b;
   }
   // One piece of an LED processor's feed on the stage: that part of the screen's live copy, filling the card.
@@ -1489,7 +1693,7 @@
     b.dataset.panel = p.id;
     onRightClick(b, () => { panelId = b.dataset.panel; return screenMenu(screens.find(x => x.id === sc.id) || sc); });
     onDoubleClick(b, sc);
-    b.append(el('div', 'ss-pcrop'), el('span', 'ss-num', ''), el('span', 'ss-tag', ''), el('span', 'ss-grip', ''));
+    b.append(el('div', 'ss-pcrop'), idleBox(), el('span', 'ss-num', ''), el('span', 'ss-tag', ''), el('span', 'ss-grip', ''));
     return b;
   }
   function updatePanelBox(b, it) {
@@ -1498,7 +1702,11 @@
     b.classList.toggle('off', !onAir(sc));
     const tag = b.querySelector('.ss-tag');
     tag.replaceChildren(el('span', 'ss-piece', `${p.name} · `), document.createTextNode(sc.name), el('span', 'ss-why', it.words ? 'Words go here' : 'Video only'));
-    b.title = `${sc.name}: ${p.name}`;
+    b._name = `${sc.name}: ${p.name}`;
+    b.setAttribute('aria-label', b._name);
+    const feed = sizeOf(sc);
+    b.querySelector(':scope > .ss-air').hidden = !it.words;   // the other pieces show video only
+    if (it.words) updateIdle(b, sc, { w: Math.round(p.out.w * feed.w), h: Math.round(p.out.h * feed.h) });
     b.querySelector('.ss-num').textContent = String(piecesOf(sc).findIndex(x => x.id === p.id) + 1);
     const crop = b.querySelector('.ss-pcrop');
     const o = outputOf(sc);
@@ -1531,7 +1739,8 @@
     b.classList.toggle('off', !onAir(sc));
     // The picture keeps its true colours; a screen not sent anywhere says so under it.
     const live = onAir(sc);
-    b.title = live ? sc.name : `${sc.name}: ${offText(sc)}`;
+    b._name = live ? sc.name : `${sc.name}: ${offText(sc)}`;
+    b.setAttribute('aria-label', b._name);
     const tag = b.querySelector('.ss-tag');
     tag.replaceChildren(document.createTextNode(live ? sc.name : `${sc.name} · ${offText(sc)}`), el('span', 'ss-why', whyText(sc, part)));
     // The live copy: made once, again only when the output's size changes.
@@ -1543,6 +1752,7 @@
       b.dataset.frame = key;
       b.dataset.shape = ''; b.dataset.photoShape = '-';
     }
+    updateIdle(b, sc);
     // The screen's shape on what it shows (not its name), so the overlap of blended projectors and an odd-shaped wall
     // look on the stage as in the room. The live copies here do not mask themselves (display.html, monitor copies).
     const shapeKey = JSON.stringify(sc.shape) + `|${z.w}x${z.h}`;
@@ -2106,22 +2316,38 @@
   }
   const placedByHand = () => (stage ? stage.items.some(i => S().cleanStage(i.stage)) : false);
 
+  // What stands on the floor, in room order: a spanning canvas is one item (its screens inside it at their parts), any other screen its own.
+  function roomItems() {
+    const cs = canvases();
+    const items = [], done = new Set();
+    S().roomOrder(screens).forEach(sc => {
+      const cv = S().mediaCanvas(cs, sc);
+      if (cv) { if (!done.has(cv.id)) { done.add(cv.id); items.push({ id: 'c:' + cv.id, w: cv.width, h: cv.height, stage: cv.stage, canvas: cv, members: screens.filter(x => x.canvas && x.canvas.id === cv.id) }); } }
+      else {
+        const z = sizeOf(sc), own = S().cleanSetup(settings.screenSetup)[sc.id] || {};
+        if (own.panels && own.panels.length) own.panels.forEach(p => items.push({ id: `p:${sc.id}:${p.id}`, w: p.out.w * z.w, h: p.out.h * z.h, stage: p.stage, screen: sc, panel: p, words: own.wordsPanel === p.id }));
+        else items.push({ id: 's:' + sc.id, w: z.w, h: z.h, stage: own.stage, screen: sc });
+      }
+    });
+    return items;
+  }
   function stageView() {
     if (!stage) {
       const host = el('div', 'ls-stage ss-stage');
-      stage = { host, nodes: new Map(), items: [], ro: null };
+      // The floor: a strip along the top that stays (Stage setup's tools, kept clear in Room), and the screens, which scroll under it.
+      const frame = el('div', 'ss-frame ls-floor'), strip = el('div', 'ss-frame-head'), scroll = el('div', 'ss-scroll');
+      scroll.append(host); frame.append(strip, scroll);
+      stage = { host, frame, strip, scroll, nodes: new Map(), items: [], ro: null };
       // Where each screen stands: as placed by hand in Room, or arranged in rows until anything is placed.
       const place = () => {
         if (stage.drag) return;   // hold still under the mouse
-        const r = host.getBoundingClientRect();
-        const pad = 40;   // room for the name and the why line under each screen
-        const ph = stagePhoto();
-        const fit = S().stagePlaces(ph ? stage.items.concat([{ id: 'photo', w: ph.w, h: ph.h, stage: { x: 0, y: 0, w: 1 } }]) : stage.items, r.width, r.height, pad);
-        stage.fit = fit;
+        const ph = stagePhoto(), plan = S().floorPlan(stage.items, stage.scroll.offsetWidth, stage.scroll.offsetHeight, ph);
+        stage.fit = plan.fit;
+        host.style.height = `${plan.height}px`;
         const img = host.querySelector(':scope > .ss-photo');
-        const pp = ph && fit ? fit.places.find(p => p.id === 'photo') : null;
+        const pp = plan.places.find(p => p.id === 'photo');
         if (img) { img.hidden = !pp; if (pp) Object.assign(img.style, { left: `${Math.round(pp.x)}px`, top: `${Math.round(pp.y)}px`, width: `${Math.round(pp.w)}px`, height: `${Math.round(pp.h)}px` }); }
-        const list = fit ? fit.places : S().stageLayout(stage.items, r.width - pad * 2, r.height - pad * 2, 48).map(p => Object.assign({}, p, { x: p.x + pad, y: p.y + pad }));
+        const list = plan.places;
         const lines = S().captionLines(list.filter(p => p.id !== 'photo'));
         // Pieces too narrow for their names: the wall's own name stands once, under its lowest row.
         const walls = new Map();
@@ -2136,18 +2362,21 @@
           const n = stage.nodes.get(p.id);
           if (!n) return;
           n.dataset.caption = lines[p.id];
+          // The name on hover only where there is no room for it under the screen: it would cover the picture.
+          if (n._name) { if (lines[p.id] === 0) n.title = n._name; else n.removeAttribute('title'); }
           Object.assign(n.style, { left: `${Math.round(p.x)}px`, top: `${Math.round(p.y)}px`, width: `${Math.round(p.w)}px`, height: `${Math.round(p.h)}px` });
           const it = stage.items.find(i => i.id === p.id);
-          const cells = fit && it ? (S().cleanStage(it.stage) || {}).cells : null;
+          const cells = plan.fit && it ? (S().cleanStage(it.stage) || {}).cells : null;
           if (it && it.screen) shapeMask(n, cells);
         });
       };
       dragOnStage(host);
       stage.place = place;
       stage.ro = new ResizeObserver(place);
-      stage.ro.observe(host);
+      stage.ro.observe(scroll);
       // A screen with something up shows it for real (the live copy of its output); one with nothing up shows the look's sketch.
       stage.liveTimer = setInterval(() => {
+        if (!stage || !stage.scroll.offsetWidth) return;   // behind Moods or the feed
         stage.nodes.forEach(b => { if (b.classList) b.classList.toggle('ss-live-up', hasLiveContent(b.querySelector('iframe'))); });
       }, 150);
     }
@@ -2161,18 +2390,7 @@
     else if (pimg && pimg.getAttribute('src') !== ph.src) pimg.src = ph.src;
     host.querySelector(':scope > .ls-hint')?.remove();
     if (!screens.length) host.appendChild(el('p', 'ls-hint', 'Add a screen to see it here.'));
-    const cs = canvases();
-    // Items in room order: a spanning canvas is one item (its screens inside it at their parts), any other screen its own.
-    const items = [], done = new Set(), used = new Set();
-    S().roomOrder(screens).forEach(sc => {
-      const cv = S().mediaCanvas(cs, sc);
-      if (cv) { if (!done.has(cv.id)) { done.add(cv.id); items.push({ id: 'c:' + cv.id, w: cv.width, h: cv.height, stage: cv.stage, canvas: cv, members: screens.filter(x => x.canvas && x.canvas.id === cv.id) }); } }
-      else {
-        const z = sizeOf(sc), own = S().cleanSetup(settings.screenSetup)[sc.id] || {};
-        if (own.panels && own.panels.length) own.panels.forEach(p => items.push({ id: `p:${sc.id}:${p.id}`, w: p.out.w * z.w, h: p.out.h * z.h, stage: p.stage, screen: sc, panel: p, words: own.wordsPanel === p.id }));
-        else items.push({ id: 's:' + sc.id, w: z.w, h: z.h, stage: own.stage, screen: sc });
-      }
-    });
+    const items = roomItems(), used = new Set();
     const get = (key, make, parent) => {
       let n = nodes.get(key);
       if (!n) { n = make(); nodes.set(key, n); parent.appendChild(n); }
@@ -2204,16 +2422,17 @@
     // Gone from the room (or moved onto or off a canvas): only these are taken out.
     [...nodes.keys()].filter(k => !used.has(k)).forEach(k => { const n = nodes.get(k); try { disposeMonitorFrames(n); } catch { /* gone */ } n.remove(); nodes.delete(k); });
     stage.items = items;
+    stage.strip.replaceChildren(...(tab === 'stage' && screens.length && !scan && !inFeed() ? [stageTools()] : []));
     if (host.isConnected) stage.place();
-    return host;
+    return stage.frame;
   }
-  // Above the stage: the two tabs in the middle. Moods opens the mood window, which sits over the workspace.
+  // Above the middle column: the three tabs.
   function stageBar() {
     const bar = el('div', 'ss-bar');
     const seg = el('div', 'ss-tabs');
     seg.setAttribute('role', 'tablist'); seg.setAttribute('aria-label', 'Screens');
     const moods = window.KairoMoodWindow?.isOpen();
-    [['room', 'Room', 'Every screen as it is now. Click one to style it', () => leaveMoodsThen(() => setTab('room'))], ['moods', 'Moods', 'The room for each part of the service: background, colours, lights, sound', () => { openMoods({}); render(); }],
+    [['room', 'Room', 'Every screen as it is now. Click one to style it', () => leaveMoodsThen(() => setTab('room'))], ['moods', 'Moods', 'The room for each part of the service: background, colours, lights, sound', () => { if (!moods) openMoods({}); }],
       ['stage', 'Stage setup', 'Where your screens and LED pieces stand: set once', () => leaveMoodsThen(() => setTab('stage'))]].forEach(([id, name, hint, go]) => {
       const on = moods ? id === 'moods' : id === tab;
       const b = button(name, 'ss-tab' + (on ? ' on' : ''), go, hint);
@@ -2222,10 +2441,7 @@
     });
     window.KairoGlide?.attach(seg, { tabs: '.ss-tab', lit: () => seg.querySelector('.ss-tab.on'), key: 'Screens' });
     bar.appendChild(seg);
-    if (tab !== 'stage' || moods || scan || !screens.length) return bar;
-    const both = el('div', 'ss-bars');
-    both.append(bar, stageTools());
-    return both;
+    return bar;
   }
   const layerName = (k) => { const l = S() && S().LAYERS.find(x => x.id === k); return l ? l.name : k; };
   // Learn: the next MIDI note played becomes the cue's trigger. The server listens for half a minute after the ask and keeps the
@@ -2271,7 +2487,7 @@
 
   function deleteMood(id) {
     window.KairoLiveEdit.drop('mood', k => k !== `mood:${id}`);
-    if ((settings.moodUp || {}).id === id && cues().columns.some(x => x.id === id)) history.aside(putBack);   // off first, so its picture does not stay
+    if ((settings.moodUp || {}).id === id && cues().columns.some(x => x.id === id)) turnOff();   // off first, so its picture does not stay
     setGrid(G.normalize(Object.assign({}, grid, { columns: grid.columns.filter(x => x.id !== id) })));
     unlinkSegments(id);
   }
@@ -2385,7 +2601,7 @@
         if (ch.classList.contains('monitor-about')) return;   // Kind already says what a stage monitor is
         if (ch.classList.contains('outputs-detail-header')) {
           const flip = ch.querySelector('.output-toggle'), status = ch.querySelector('.native-output-status');
-          if (flip) parts.where.push(prop('On', flip));
+          if (flip) parts.where.push(prop('Turned on', flip));
           if (status) { status.classList.add('ss-status'); parts.where.push(status); }
           return;
         }
@@ -2402,9 +2618,8 @@
     box.addEventListener('change', (e) => { if (e.target.closest('.ss-part')) again(); });
     // A picker only opens its list on click (its pick redraws on its own); redrawing here would replace the button the open list hangs from.
     box.addEventListener('click', (e) => {
-      if (!e.target.closest('.ss-part button:not(.theme-pick), button.ss-part')) return;
-      again();
-      if (e.target.closest('.display-output-del')) again(1000);   // a sender stops its stream before it goes
+      // Nor the button a question hangs from: Remove asks first, and the room is told once the screen has gone (outputsChanged).
+      if (e.target.closest('.ss-part button:not(.theme-pick, .display-output-del), button.ss-part:not(.display-output-del)')) again();
     });
 
     const size = el('p', 'ts-props-hint ss-hint', [S().sizeText(sc), S().ratioText(sc)].filter(Boolean).join(' · '));
@@ -2423,15 +2638,14 @@
     S().check(screens).filter(p => p.includes(`“${sc.name}”`)).forEach(p => body.appendChild(el('p', 'ts-props-hint ss-hint', p)));
     box.appendChild(out);
 
-    const layers = S().LAYERS.map(l => toggleField(l.name, !!sc.shows.layers[l.id],
-      (on) => { if (typeof setOutputLayer === 'function') setOutputLayer(sc.id, l.id, on); readRoom(); render(); }));
+    const layers = S().LAYERS.flatMap(l => [layerSwitch([sc.id], l), l.id === 'media' ? mediaWhere(sc) : null]);
     // The output's own rows: its theme stays in view; keying, scaling and the like go under More.
     const label = (r) => (r.querySelector && r.querySelector('.ts-line-label') ? r.querySelector('.ts-line-label').textContent.trim() : '');
     const themeRows = parts.looks.filter(r => label(r) === 'Theme'), moreRows = parts.looks.filter(r => label(r) !== 'Theme');
     moreRows.forEach(r => { const l = r.querySelector('.ts-line-label'); if (l && /^Keying$/.test(l.textContent.trim())) l.textContent = 'For a video mixer'; });
     const shared = across()[sc.id];
     const themeSays = shared ? [el('p', 'ts-props-hint ss-hint', `${shared.canvas.name} sets the theme.`)] : themeRows;
-    box.appendChild(section('Content', ...themeSays, ...layers, ...(themeHow ? [themeHow] : [])));
+    box.appendChild(section('What it shows', ...themeSays, ...layers, ...(themeHow ? [themeHow] : [])));
 
     const cv = el('select', 'ts-select'); cv.setAttribute('aria-label', 'Canvas');
     cv.title = 'One picture across several screens';
@@ -2486,11 +2700,11 @@
     box.appendChild(section(`${ids.length} screens picked`, ...head));
     const some = [];
     const layers = S().LAYERS.map(l => {
-      const n = on.filter(x => x.shows.layers[l.id]).length;
-      if (n && n < on.length) some.push(l.name);
-      return toggleField(l.name, n === on.length, (v) => { if (typeof setOutputLayer === 'function') ids.forEach(id => setOutputLayer(id, l.id, v)); readRoom(); render(); });
+      const at = layerOn(ids, l);
+      if (at.n && at.n < at.can) some.push(l.name);
+      return layerSwitch(ids, l);
     });
-    box.appendChild(section('Content', ...layers, some.length ? el('p', 'ts-props-hint ss-hint', `Only on some of them: ${some.join(', ')}.`) : null));
+    box.appendChild(section('What it shows', ...layers, some.length ? el('p', 'ts-props-hint ss-hint', `Only on some of them: ${some.join(', ')}.`) : null));
     return box;
   }
 
@@ -2514,7 +2728,7 @@
     S().KINDS.forEach(k => kind.appendChild(new Option(k.name, k.id)));
     kind.value = sc.kind;
     kind.addEventListener('change', () => savePieces(S().setKind(settings, sc.id, kind.value)));
-    return [prop('Kind', kind), n ? el('p', 'ts-props-hint ss-hint', `Split into ${n} pieces. Any other kind puts it back to one picture.`) : null];
+    return [prop('Type', kind), n ? el('p', 'ts-props-hint ss-hint', `Split into ${n} pieces. Any other type puts it back to one picture.`) : null];
   }
   function savePieces(setup) {
     settings.screenSetup = setup;
@@ -2687,7 +2901,7 @@
       onChange: (v) => set({ blend: Object.fromEntries(edges.map((k, n) => [k, v[n]])) }),
     }));
     if (Object.values(sh.blend).some(v => v > 0)) {
-      rows.push(pair(numBox('Gamma', sh.gamma, { min: 0.5, max: 4, step: 0.1, title: 'Raise it if the overlap looks dark, lower it if it looks bright', onChange: (v) => set({ gamma: v }) })));
+      rows.push(pair(numBox('Brightness', sh.gamma, { min: 0.5, max: 4, step: 0.1, title: 'Raise it if the overlap looks dark, lower it if it looks bright', onChange: (v) => set({ gamma: v }) })));
     }
     const mask = el('select', 'ts-select'); mask.setAttribute('aria-label', 'Mask picture');
     mask.title = 'For an odd-shaped wall: white shows the picture, black or clear hides it';
@@ -2696,7 +2910,7 @@
     if (sh.mask && !mediaItems.some(m => m.url === sh.mask)) mask.appendChild(new Option('Missing picture', sh.mask));
     mask.value = sh.mask || '';
     mask.addEventListener('change', () => set({ mask: mask.value || null }));
-    rows.push(prop('Mask', mask));
+    rows.push(prop('Shape from a picture', mask));
     return rows;
   }
 
@@ -2710,7 +2924,7 @@
     if (!c) { box.appendChild(nothingPicked('Pick a canvas.')); return box; }
     const name = el('input'); name.type = 'text'; name.value = c.name; name.maxLength = 40; name.setAttribute('aria-label', 'Name of the canvas');
     name.addEventListener('change', () => { const n = name.value.trim(); if (n && n !== c.name) editCanvas(c.id, { name: n }); });
-    const del = button(confirmDelete ? 'Really delete it?' : 'Delete canvas', 'ts-field-btn', () => { if (!confirmDelete) { confirmDelete = true; render(); return; } confirmDelete = false; deleteCanvas(c.id); });
+    const del = button('Delete canvas', 'ts-field-btn danger', () => confirmDeletePopover(del, `Delete “${c.name}”?`, () => deleteCanvas(c.id)));
     const px = (v, label, key) => numBox(label, v, { min: 16, max: 16384, unit: 'px', title: `${label === 'W' ? 'Width' : 'Height'} in pixels`, onChange: (n) => editCanvas(c.id, { [key]: n }) });
     box.appendChild(section('Canvas', prop('Name', name), pair(px(c.width, 'W', 'width'), px(c.height, 'H', 'height')), el('p', 'ts-props-hint ss-hint', c.shares ? 'One picture across its screens, words and all.' : 'One picture across its screens. Words stay on each screen.'), del));
 
@@ -2733,13 +2947,14 @@
     const spans = toggleField('One picture across them', c.spans, (v) => editCanvas(c.id, { spans: v }));
     spans.title = 'Off: each screen shows its own picture, as if not on a canvas';
     const now = c.media ? c.media : c.followsMain ? 'main' : 'none';
-    const video = mediaRow(now, [['Same as main', 'main'], ['Nothing', 'none']], (v) => { keepOwn(c.id, typeof v === 'string' ? null : v); editCanvas(c.id, typeof v === 'string' ? { media: null, followsMain: v === 'main' } : { media: Object.assign({}, v, { at: Date.now() }), followsMain: true }); });
+    const mood = fromMood({ canvas: c, members: members.map(x => x.id) });
+    const video = mediaRow(mood ? mood.media : now, [['Same as main', 'main'], ['Nothing', 'none']], (v) => { keepOwn(c.id, typeof v === 'string' ? null : v); editCanvas(c.id, typeof v === 'string' ? { media: null, followsMain: v === 'main' } : { media: Object.assign({}, v, { at: Date.now() }), followsMain: true }); }, mood && { mood: mood.name, shared: true, off: mood.off });
     if (c.spans) {
       const words = toggleField('Words across them', c.shares, (v) => editCanvas(c.id, { shares: v }));
       words.title = 'Off: each screen shows all the words in its own theme, for screens that stand apart';
-      box.appendChild(section('Content', words));
+      box.appendChild(section('What it shows', words));
     }
-    box.appendChild(section('Video', video, spans, el('p', 'ts-props-hint ss-hint', 'A mood can change it for its part. Then it comes back.')));
+    box.appendChild(section('Video', spans, c.spans ? video : null, el('p', 'ts-props-hint ss-hint', !c.spans ? 'Each screen shows its own picture.' : mood ? 'Choose another to replace the mood’s here.' : 'A mood can change it for its part. Then it comes back.')));
     return box;
   }
   // The canvas with each screen's part on it (the reference's canvas map).
@@ -2776,7 +2991,7 @@
   // A screen's or canvas's settings under tabs, the same ones as Theme Studio's panel (.ts-props-tabs). The tab stays as
   // it is from one screen to the next.
   let page = 'Setup';
-  const PAGES = { Setup: ['Screen', 'Output', 'Canvas', 'Screens'], Content: ['Content', 'Video', 'Video director'], Layout: ['Shape', 'Picture'] };
+  const PAGES = { Setup: ['Screen', 'Output', 'Canvas', 'Screens'], Content: ['What it shows', 'Video', 'Video director'], Layout: ['Shape', 'Picture'] };
   function paged(box) {
     const all = [...box.querySelectorAll(':scope > .ts-props-section')];
     const names = Object.keys(PAGES).filter(n => all.some(s => PAGES[n].includes(s.dataset.name)));
@@ -2802,6 +3017,7 @@
     if (!overlay) return;
     if (overlay.contains(document.activeElement) && /INPUT/.test(document.activeElement.tagName) && document.activeElement.type === 'text') return;
     readRoom();
+    if (window.KairoMoodWindow?.isOpen()) return;   // Moods draws itself; the room is drawn again on the way out
     const panel = overlay.querySelector('.ls-panel');
     // The shell is made once; each render swaps the side columns, the bar and the cues, and updates the stage in place.
     let body = panel.querySelector(':scope > .ls-body');
@@ -2818,11 +3034,11 @@
     const inner = center.firstElementChild;
     stageView();
     inner.firstElementChild.replaceWith(stageBar());
-    const blank = !screens.length, feed = tab === 'stage' && !scan && feedOn && wallPicked();
+    const blank = !screens.length, feed = inFeed();
     body.classList.toggle('ss-scanning', !!scan);
     body.classList.toggle('ls-body-empty', blank);
     inner.children[1].style.display = blank || scan || feed ? 'none' : '';
-    const low = scan ? scan.box : feed ? window.KairoLedWall.feed(ledCtx(feed.id)) : el('div', 'ss-low' + (blank ? ' ss-low-blank' : ' ss-low-empty'));
+    const low = scan ? scan.box : feed ? feedFloor(feed.id) : el('div', 'ss-low' + (blank ? ' ss-low-blank' : ' ss-low-empty'));
     if (blank && !scan) low.append(noScreens());
     const last = inner.lastElementChild;
     if (last !== low) { const was = last.scrollTop; last.replaceWith(low); low.scrollTop = was; }
@@ -2873,6 +3089,7 @@
     render();
   }
   function close() {
+    window.KairoMoodWindow?.close();
     if (!overlay) return;
     if (scan) scan.close();
     showNumbers(false);
@@ -2884,10 +3101,16 @@
     disposeStage();
     document.getElementById('show-btn')?.classList.remove('active');
     if (!document.getElementById('lights-btn')?.classList.contains('active')) document.querySelector('.main-layout')?.classList.remove('hidden-el');
+    backDone();
   }
-  document.getElementById('show-btn')?.addEventListener('click', () => (overlay ? close() : open()));
+  document.getElementById('show-btn')?.addEventListener('click', () => (!overlay ? open() : tab === 'room' && !window.KairoMoodWindow?.isOpen() ? close() : leaveMoodsThen(() => setTab('room'))));   // from Moods or Stage setup it goes to Room
+  document.getElementById('moods-btn')?.addEventListener('click', () => openMoodsFor({}));
   document.querySelectorAll('.tb-studio-btn').forEach(b => {
-    if (b.id !== 'show-btn' && b.closest('.tb-group')) b.addEventListener('click', close, true);
+    if (b.id !== 'show-btn' && b.id !== 'moods-btn' && b.closest('.tb-group')) b.addEventListener('click', (e) => {
+      if (!overlay || !window.KairoLiveEdit.has('mood')) { close(); return; }
+      e.stopImmediatePropagation();   // Moods asks about its changes first, then this press goes through
+      leaveMoodsThen(() => b.click());
+    }, true);
   });
 
   const style = document.createElement('style');
@@ -2899,7 +3122,10 @@
     .ss-bar .modal-btn { min-width: 96px; }
     .ss-bar-left { grid-column: 1; display: flex; gap: var(--space-1); }
     .ss-undo:disabled { opacity: .35; pointer-events: none; }
-    .ls-stage.ss-stage { flex: 1 1 0; min-height: 220px; aspect-ratio: auto; max-width: none; }
+    .ss-frame { flex: 1 1 0; min-width: 0; min-height: 220px; display: flex; flex-direction: column; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+    .ss-frame-head { flex: none; box-sizing: border-box; min-height: 60px; padding: 20px 20px 0; }   /* one height on all three tabs, so the screens never move between them */
+    .ss-scroll { flex: 1; min-height: 0; overflow: hidden auto; }
+    .ls-stage.ss-stage { min-height: 100%; aspect-ratio: auto; max-width: none; border: 0; border-radius: 0; background: none; }
     .ss-scr, .ss-wall { position: absolute; box-sizing: border-box; cursor: pointer; }
     .ss-room > .ss-scr, .ss-room > .ss-wall { cursor: grab; touch-action: none; }
     .ss-dragging, .ss-dragging * { cursor: grabbing !important; user-select: none; }
@@ -2917,12 +3143,12 @@
     .ss-low > * { flex: none; }
     .ss-low-empty { display: none; }
     .ls-center-in.ss-fixed > .ss-low.ss-low-blank { margin: auto 0; max-height: none; }
-    .ss-pick-thumb > * { display: block; width: 100%; height: 100%; object-fit: cover; }
     .ss-media { display: flex; flex-direction: column; gap: var(--space-2); }
     .ss-media-tile { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 16 / 9; max-height: 150px; padding: 0; overflow: hidden; border-radius: var(--radius-sm); border: 1px solid var(--border-md); background: var(--bg-input); color: var(--text-3); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
     .ss-media-tile.empty { border-style: dashed; }
     .ss-media-frame { position: relative; }
     .ss-media-clear { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.65); color: #fff; font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
+    .ss-media-mood { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); padding: 2px var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: var(--radius-sm); background: rgba(0, 0, 0, 0.72); color: #fff; font-size: var(--fs-xs); pointer-events: none; }
     .ss-media-clear:hover { background: var(--brand); }
     .ss-media-tile:hover { border-color: var(--border-strong, var(--text-3)); color: var(--text-2); }
     .ss-media-thumb, .ss-media-thumb img, .ss-media-thumb video { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -2937,10 +3163,6 @@
     .ss-picker-foot { justify-content: space-between; }
     .ss-picker-other { display: flex; gap: var(--space-2); }
     .media-card.ss-picked { border-color: var(--selected-border); box-shadow: 0 0 0 1.5px var(--selected-border); }
-    .ss-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-3); margin-top: var(--space-3); max-height: 56vh; overflow: auto; }
-    .ss-pick-tile { display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); min-height: 112px; min-width: 0; padding: var(--space-1); background: var(--bg-input); border: 1px solid var(--border-md); border-radius: var(--radius-sm); color: var(--text); font: inherit; cursor: pointer; }
-    .ss-pick-thumb { aspect-ratio: 16 / 9; border-radius: 3px; overflow: hidden; }
-    .ss-bg-name { font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
     .ss-scr:focus:not(:focus-visible):not(.sel):not(:hover) { outline: none; }
     /* No border at rest: the edge shows only what the pointer is on and what is picked. */
     .ss-stage .ss-scr:hover, .ss-stage .ss-wall:hover:not(:has(.ss-scr:hover)) { outline: 1px solid var(--text-3); outline-offset: 2px; }
@@ -2958,11 +3180,18 @@
     .ss-wall.sel .ss-walltag { font-weight: 700; }
     .ss-pic { background: #000; }
     .ss-pic:empty { background: transparent; }
-    .ss-air { display: grid; place-items: center; padding: var(--space-2); font-size: var(--fs-xs); color: var(--text-3); text-align: center; box-shadow: inset 0 0 0 1px var(--border-md); }
+    .ss-air[hidden] { display: none; }
+    .ss-air::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--border-md); }
+    .ss-idle { position: absolute; inset: 0; overflow: hidden; opacity: 0.35; }
+    .ss-idle.is-alpha { background: none; }
+    .ss-idle-note { position: absolute; left: 50%; bottom: var(--space-2); transform: translateX(-50%); width: max-content; max-width: calc(100% - 8px); box-sizing: border-box; padding: 2px var(--space-2); border-radius: var(--radius-sm); background: rgba(0, 0, 0, 0.72); color: var(--text-2); font-size: var(--fs-xs); text-align: center; }
+    .ss-wall > .ss-scr .ss-idle-note { bottom: 42px; }   /* over its name, which a canvas has inside */
+    .ss-stage [data-caption="0"] .ss-idle-note { display: none; }
     .ss-scr.ss-live-up > .ss-pic.ss-air { display: none; }
     .ss-tabs { grid-column: 2; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 3px; border: 1px solid var(--border-md); border-radius: 999px; background: var(--bg); }
-    .ss-bars { flex: none; display: grid; gap: var(--space-3); }
     .ss-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-3); min-height: 36px; }
+    .ss-tools .modal-btn.secondary:not(:hover) { background: #08080a; }
+    .ss-feed { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius); }
     .ss-tools-side { display: flex; align-items: center; gap: var(--space-2); }
     .ss-tools-side:last-child { margin-left: auto; }
     .ss-tools .toggle-btn { white-space: nowrap; }
@@ -2985,7 +3214,7 @@
     .ss-wall > .ss-scr .ss-why { color: rgba(255, 255, 255, .8); }
     .ss-next { width: 100%; }
     .ss-props > .ss-style { flex: none; margin: var(--space-3) var(--space-4); display: grid; gap: var(--space-2); }
-    .ss-newmood, .ss-form-modal { max-width: 460px; }
+    .ss-form-modal { max-width: 460px; }
     /* A list hangs past the window's edge; a short screen scrolls the form instead. */
     @media (min-height: 700px) { .ss-form-modal, .ss-form-modal .modal-body { overflow: visible; } .ss-form-modal .modal-footer { border-radius: 0 0 var(--radius-lg) var(--radius-lg); } }
     .ss-types { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); }
@@ -3013,7 +3242,6 @@
     .ss-ph-sw { width: 14px; height: 14px; border-radius: 3px; flex: none; }
     .ss-ph-status:empty { display: none; }
     .ss-ph-left { display: flex; gap: var(--space-2); margin-right: auto; }
-    .ss-pe { display: flex; justify-content: center; }
     .ls-body.ss-scanning { grid-template-columns: minmax(0, 1fr); }
     .ss-scanning > .ls-col, .ss-scanning > .ls-props { display: none; }
     .ss-scan { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); }
@@ -3052,7 +3280,6 @@
     .ss-pe-chip > button { border: 0; background: none; color: inherit; font: inherit; padding: 0 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
     .ss-pe-chip > button:disabled { opacity: .4; cursor: default; }
     .ss-pe-chip > .ss-pe-step, .ss-pe-chip > .ss-pe-x { border-left: 1px solid currentColor; border-radius: 0; opacity: .85; }
-    .ss-pe-busy { padding: 0 4px; }
     .ss-pe-area.ss-pe-wait { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; border-right-color: transparent; background: none; pointer-events: none; animation: ss-spin .7s linear infinite; }
     @keyframes ss-spin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { .ss-pe-area.ss-pe-wait { animation: none; } }
@@ -3068,8 +3295,6 @@
     .ss-pe-item:hover, .ss-pe-item:focus-visible { background: var(--selected-dim); outline: none; }
     .ss-pe-item.on { color: var(--brand); }
     .ss-pe-no { color: var(--text-2); border-top: 1px solid var(--border); border-radius: 0 0 4px 4px; margin-top: 4px; }
-    .ss-nm-field { display: flex; flex-direction: column; gap: var(--space-1); }
-    .ss-nm-head { margin: var(--space-4) 0 var(--space-2); }
     .ss-props > .setting-hint { padding: var(--space-4); margin: 0; }
     .ss-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--border-md); }
     .ss-dot.on { background: var(--brand); }
@@ -3077,20 +3302,14 @@
     .ls-look.ss-suggest:hover { color: var(--text); }
     /* The left column reads like the properties column: headings as its section titles, groups as its sub-labels. */
     .ss-dim { font-size: var(--fs-sm); color: var(--text-3); }
-    .ss-nowrap { white-space: nowrap; }
-    .ss-grow { flex: 1; min-width: 0; }
     .ss-check { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-md); color: var(--text); cursor: pointer; }
     .ss-check .ss-dim { margin-left: auto; }
     .ss-checks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2) var(--space-3); }
     .ss-checks.ss-checks-one { grid-template-columns: 1fr; }
-    .ss-switchrow { align-items: center; }
     .ss-props { padding: 0; display: flex; flex-direction: column; }
+    .ss-props::after { content: ''; flex: none; height: 76px; }   /* scrolled to its end, the last buttons stand clear of the helper's logo */
     .ss-props[hidden] { display: none; }
     .ss-props > :not(.ts-props-empty) { flex: none; }
-    .ss-look-btn { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 220px; }
-    .ss-look-btn::after { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translateY(-2px); opacity: .6; }
-    .ss-look-cap { font-size: var(--fs-xs); font-weight: 700; color: var(--text-3); }
-    .ss-look-now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     /* Looks modal */
     .ss-looks { width: min(1100px, 96vw); max-height: 88vh; display: flex; flex-direction: column; }
     .ss-routing { align-self: flex-start; margin-top: 6vh; }   /* hung from the top, so its view switch stays put when the height changes */
@@ -3106,7 +3325,6 @@
     .ss-props .ss-hint { padding: 0; margin: -6px 0 0; }
     .ss-props .ss-sublabel { padding: 4px 0 0; font-size: 11px; color: var(--text-2); }
     .ss-props .ts-field-btn { height: 30px; }
-    .ss-split { align-self: flex-start; }
     .ss-map { position: relative; width: 100%; background: #08080a; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
     .ss-map-part { position: absolute; box-sizing: border-box; padding: 2px; border: 1px solid var(--border-md); background: var(--bg-hover); color: var(--text-2); font: inherit; font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
     .ss-map-part.sel { border-color: var(--text); color: var(--text); }
@@ -3119,9 +3337,7 @@
     .mood-overlays { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
     .ss-embed select, .ss-embed input[type="text"], .ss-embed input[type="number"] { max-width: 100%; }
     .ss-part { margin: 0; }
-    .ss-edit, .ss-trigger { display: flex; flex-direction: column; gap: var(--space-2); }
-    .ls-looks > .ss-edit { padding: var(--space-2) 0 var(--space-3) var(--space-2); }
-    .ss-warn { color: var(--text-2); }
+    .ss-trigger { display: flex; flex-direction: column; gap: var(--space-2); }
   `;
   document.head.appendChild(style);
 
@@ -3133,10 +3349,10 @@
     if (now === seenSegments) return;
     seenSegments = now;
     // A part that starts without a mood: the last mood's pictures leave the screens that have a background of their own, and
-    // each screen shows what Room sets again.
+    // each screen shows what Room sets again. Not while a mood of the operator's own is up: that one stays till it is turned off.
     const live = (typeof segmentList !== 'undefined' ? segmentList : []).find(x => x.status === 'live') || null;
-    if (live && livePart !== null && livePart !== live.id && !live.column) history.aside(() => {
-      const room = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage');
+    if (live && livePart !== null && livePart !== live.id && !live.column && serviceMoods()) history.aside(() => {
+      const room = audience();
       bringOwnBack(room.map(x => x.id), []);
       room.forEach(layersHome);
     });
@@ -3154,5 +3370,5 @@
     };
   }
   function openCanvas(id) { openRoom(); setTab('room'); pickCanvas(id); }
-  window.KairoShow = { moodsArrived, searchList, openCanvas, segmentsChanged, openMoods: openMoodsFor, moodCtx, moodOf, moodColor, moodState, setMoods, outputsChanged, overlaysChanged, clipsCleared, clipsNow, lentBack, clipsPlaying, open, openRoom, openTab, openRouting, openAddScreen, close, fireById, fireAt, fireByName, cueActions, layoutSent, isOpen: () => !!overlay };
+  window.KairoShow = { screenRemoved, moodsArrived, searchList, openCanvas, segmentsChanged, openMoods: openMoodsFor, moodCtx, moodOf, setMoods, outputsChanged, overlaysChanged, clipsCleared, clipsNow, lentBack, clipsPlaying, open, openRoom, openTab, openRouting, openAddScreen, close, fireById, fireAt, fireByName, cueActions, layoutSent, isOpen: () => !!overlay };
 })();

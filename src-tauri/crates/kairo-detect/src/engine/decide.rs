@@ -94,6 +94,9 @@ impl Engine {
             return self.put_out(c, Target::Screen, 1.0, now);
         }
         let score = if m.continuity { c.score.max(m.score.total) } else { m.score.total };
+        if c.hold.is_none() && self.surer_at_this_moment(&c, score) {
+            c.hold = Some(Hold::SaidBeforeTheChange);
+        }
         let judge = self.cfg.judge.clone();
         let seen = (judge != Judge::Rules && judges(c.method)).then(|| (c.verses[0], c.method, self.screen.up_verse() == Some(c.verses[0]), self.evidence_for(&c, &m, now)));
         let judged = match &judge {
@@ -123,6 +126,16 @@ impl Engine {
             self.refrain_followed_by(top, now);
         }
 
+        // 0'. What was said before the operator acted can't replace what they put up, or fill the screen they cleared.
+        match self.before_the_operator(c, now) {
+            Some(Ok(())) => {
+                self.note(|e| format!("{} {} dropped: said before the operator acted", c.method.wire(), e.label(top)));
+                return Break(Target::Drop);
+            }
+            Some(Err(hold)) => c.hold = Some(hold),
+            None => {}
+        }
+
         // 0. A range the preacher cited moving on: its next verse goes up as named, no scoring.
         if c.reading_on {
             self.put_up(top, c.method, now);
@@ -147,7 +160,7 @@ impl Engine {
         }
 
         // 0c. A number read out of the passage ("…fifty and six") isn't the preacher calling a verse.
-        if matches!(c.method, Method::DirectPartial | Method::Continuation) && self.number_read_in_passage() {
+        if c.hold.is_none() && matches!(c.method, Method::DirectPartial | Method::Continuation) && self.number_read_in_passage() {
             c.hold = Some(Hold::NumberReadInPassage);
         }
         // …nor is a word of it that sounds like a book ("…and Levites: one" is not Leviticus 1).
@@ -490,20 +503,9 @@ impl Engine {
             c.verses = fresh;
         }
 
-        // 11. A citation can't resurrect what was corrected away, or drag the
-        // screen back over a verse already read past (a re-parse of old text). The operator can:
-        // Next, then Back, put the verse in Possible Matches (24 Dec 2026).
-        if target == Target::Screen && c.method == Method::Direct && !c.pressed {
-            let corrected_back = self.screen.corrected_away.is_some_and(|ca| {
-                ca.verse == top && now.saturating_sub(ca.at) < CORRECTED_AWAY_WINDOW_MS && self.screen.up_verse() == Some(ca.replaced_by)
-            });
-            let behind = self.screen.up_verse().is_some_and(|u| {
-                let (ur, cr) = (self.r(u), self.r(top));
-                ur.book == cr.book && ur.chapter == cr.chapter && cr.verse < ur.verse && self.screen.shown_this_book.contains(&top)
-            });
-            if corrected_back || behind {
-                target = Target::Suggestions;
-            }
+        // 11. Nor does a citation bring back what was left behind.
+        if target == Target::Screen && c.method == Method::Direct && !c.pressed && self.left_behind(top, now) {
+            target = Target::Suggestions;
         }
 
         // 11a. A verse this church's operator has taken back down after it went up on wording alone
@@ -528,13 +530,15 @@ impl Engine {
                 && self.range.all != c.verses;
             let stepped_to = c.pressed && self.screen.up_verse() != Some(top);
             if !same_book_continuation && !overrides_weaker && !wider_range && !c.returning && !stepped_to {
-                if self.screen.last_detected.is_some_and(|(v, t, _)| v == top && now.saturating_sub(t) < window) {
+                // …nor held to the repeat window once the operator cleared it or went on, and it was said again.
+                let again = self.screen.up_verse() != Some(top) && self.screen.recent_detections.get(&top).is_some_and(|t| self.said_since_the_operator(top, c.method, *t));
+                if !again && self.screen.last_detected.is_some_and(|(v, t, _)| v == top && now.saturating_sub(t) < window) {
                     return Target::Drop;
                 }
                 // …but a verse replaced since may come back when it's clearly said again, or when it's
                 // the reading's own verse after a detour: John 3:16 quoted in full again 25 s after
                 // Romans 5:8 replaced it, and Romans 8:30 read after Ephesians 1:5 (path audit), were dropped.
-                let back = self.screen.up_verse() != Some(top) && (c.score >= REQUOTE_MIN_SCORE || self.range.current == Some(top));
+                let back = again || self.screen.up_verse() != Some(top) && (c.score >= REQUOTE_MIN_SCORE || self.range.current == Some(top));
                 if !back && self.screen.recent_detections.get(&top).is_some_and(|t| now.saturating_sub(*t) < window) {
                     return Target::Drop;
                 }
@@ -564,8 +568,7 @@ impl Engine {
                 self.screen.last_sent_book = Some((r.book, now));
                 self.screen.bookless = (c.method == Method::DirectPartial).then_some((top, now));
                 if c.method == Method::Direct {
-                    // Said earlier and held back for its book: from where it was said.
-                    let said_at = self.screen.cited_heard.remove(&top).filter(|(at, _)| now.saturating_sub(*at) < 30_000).map_or_else(|| self.t.words.end(), |(_, w)| w);
+                    let said_at = self.cited_where(&c, now);
                     self.screen.last_citation = Some((top, now, said_at));
                 } else {
                     if c.method != Method::Continuation {
@@ -574,7 +577,7 @@ impl Engine {
                     // A chapter and verse said (book from context, or said before) is a citation too: the next
                     // verse called in the same breath waits for this one's reading (called.rs).
                     if c.method == Method::ContextCitation && !c.returning {
-                        self.screen.last_citation = Some((top, now, self.t.words.end()));
+                        self.screen.last_citation = Some((top, now, self.cited_where(&c, now)));
                     }
                 }
                 // "verse N" now means a verse of the passage on screen.
@@ -587,12 +590,28 @@ impl Engine {
         target
     }
 
+    /// A citation can't resurrect what was corrected away, or drag the screen back over a verse already read past (a re-parse
+    /// of old text), unless it was called again since the verse up went up. The operator can: Next, then Back, put the verse
+    /// in Possible Matches (24 Dec 2026).
+    fn left_behind(&self, v: VerseId, now: u64) -> bool {
+        let corrected_back = self
+            .screen
+            .corrected_away
+            .is_some_and(|ca| ca.verse == v && now.saturating_sub(ca.at) < CORRECTED_AWAY_WINDOW_MS && self.screen.up_verse() == Some(ca.replaced_by));
+        let behind = self.screen.up_verse().is_some_and(|u| {
+            let (ur, cr) = (self.r(u), self.r(v));
+            ur.book == cr.book && ur.chapter == cr.chapter && cr.verse < ur.verse && self.screen.shown_this_book.contains(&v)
+        });
+        (corrected_back || behind) && !self.screen.up.is_some_and(|(_, at)| self.called_since(v, at))
+    }
+
     /// Its kind of match is wrong too often to offer alone (Config::hidden_offers). Never a verse called whose book
     /// could be several ("Timothy 3:16"): nothing goes up for it, so hidden, the operator never knew it was called
-    /// (24 Dec 2026).
+    /// (24 Dec 2026). Nor a verse whose own words were said: a meaning match is right two times in three, but with the
+    /// verse's own words eight in ten (Hebrews 10:35, "cast not therefore away your confidence", was hidden at 0.9995).
     fn hidden_alone(&self, c: &Candidate) -> bool {
         let called = c.method == Method::Direct && c.hold == Some(Hold::AmbiguousCitation);
-        !called && self.cfg.hidden_offers.contains(&c.method)
+        !called && !c.unique_phrase && self.cfg.hidden_offers.contains(&c.method)
     }
 
     /// A quote of another chapter than `r`'s was held for a second opinion just now.
@@ -788,6 +807,15 @@ impl Engine {
         let cand: HashSet<String> = cand.intersection(&rare(v)).cloned().collect();
         let (cand_only, cur_only) = super::evidence::own_words_heard(&cand, &cur, &heard);
         cand_only == 0 || cand_only <= cur_only
+    }
+
+    /// Where in the words heard a citation going up now was said: often before now, when its book was held back or
+    /// settled by the words after it, or it corrects the one up. Counted from the send, the preacher's talk in between
+    /// was lost, and the next verse cited waited as one of a list.
+    fn cited_where(&mut self, c: &Candidate, now: u64) -> u64 {
+        let held = self.screen.cited_heard.remove(&c.verses[0]).filter(|(at, _)| now.saturating_sub(*at) < 30_000).map(|(_, w)| w);
+        let corrected = self.screen.last_citation.filter(|(v, _, _)| Some(*v) == c.corrected_from).map(|(_, _, w)| w);
+        c.said_from.or(held).or(corrected).unwrap_or_else(|| self.t.words.end())
     }
 
     /// Replaces the just-cited verse with a text match: remember it, so a

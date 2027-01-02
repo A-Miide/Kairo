@@ -169,6 +169,8 @@ button:focus-visible, [role="button"]:focus-visible, a:focus-visible { outline: 
 #bootstrap-overlay {
   position: fixed;
   inset: 0;
+  width: 100vw;    /* the whole window, scrollbars included, so a small window's splash is centred too */
+  height: 100vh;
   z-index: 100000;
   display: flex;
   flex-direction: column;
@@ -182,9 +184,12 @@ button:focus-visible, [role="button"]:focus-visible, a:focus-visible { outline: 
 /* The full brand lockup (icon + "KAIRO" wordmark) rendered as one SVG —
    see its own comment in index.html. */
 .bootstrap-mark { display: block; }
+/* The lotus is drawn higher than the letters: moved down (in the SVG's own units) to their middle. */
+#bootstrap-overlay .bootstrap-mark > g:first-of-type { transform: translateY(7.35px); }
 .bootstrap-tagline {
   font-size: 10px;
   letter-spacing: 0.36em;
+  padding-left: 0.36em;   /* evens out the space after the last letter, so the words sit centred */
   text-transform: uppercase;
   color: var(--text-2);
   margin-top: calc(var(--space-3) * -1);
@@ -1308,11 +1313,13 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 
 /* One row per physical screen: name · theme · open · remove. */
 .display-output-row .modal-btn { padding: 6px 10px; font-size: var(--fs-xs); }
-.display-output-del {
+/* What deletes or removes something: red, in every panel. */
+.display-output-del, .modal-btn.danger, .ts-field-btn.danger {
   color: var(--red) !important;
   border-color: rgba(237,28,36,0.3) !important;
   line-height: 1;
 }
+:is(.display-output-del, .modal-btn.danger, .ts-field-btn.danger):hover:not(:disabled) { background: var(--red-dim); }
 .display-output-del:disabled { opacity: 0.35; cursor: not-allowed; }
 /* An output's link for OBS (app_outputs.js appendObsLinkSection), above Remove. */
 .outputs-obs-link { margin: 18px 0 14px; }
@@ -2340,6 +2347,7 @@ input.svc-item-title {
 }
 
 .setting-group { display: flex; flex-direction: column; gap: 5px; }
+#import-modal .setting-group + .setting-group { margin-top: 18px; }
 
 .setting-label {
   font-size: 10px; font-weight: 700;
@@ -2844,6 +2852,9 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
 }
 
 .empty-state-sm strong { color: var(--text-2); }
+/* In a short panel the hint fits the room there is, rather than being cut. */
+.ls-transcript-body > .empty-state-sm { min-height: 0; }
+.ls-transcript-body:has(> .empty-state-sm) { padding-block: 4px; }
 
 /* JS-compat empty-state (section scroll containers) */
 .empty-state {
@@ -4928,6 +4939,8 @@ img:not([src]), img[src=""] { opacity: 0; }
   left: 50%;
   transform: translateX(-50%);
   z-index: 40;
+  background: var(--bg-card);   /* solid: a slide zoomed in passes under it */
+  border-radius: 9px;
 }
 .ts-preview-wrap.ts-has-rulers .ts-tool-float { top: 28px; }
 /* What Type and Shape draw on the canvas: a crosshair over it, and the box
@@ -5119,7 +5132,7 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
 /* There only while a change is waiting for the screens. */
 .live-save[hidden] { display: none; }
 /* In a window's title bar Save sits at the right end, beside the close button. */
-.mw-top > .live-save, .me-top > .live-save { margin-left: auto; margin-right: var(--space-2); }
+.me-top > .live-save { margin-left: auto; margin-right: var(--space-2); }
 .me-top > .live-save:not([hidden]) + .modal-close-btn { margin-left: 0; }
 .ts-item-mode-header .ts-add-btn { width: 100%; justify-content: center; }
 .ts-item-mode-header.ts-props-section { padding: 10px 10px 12px; }
@@ -5471,7 +5484,7 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
   aspect-ratio: var(--kairo-output-aspect, 16/9);
   background: #000;
   border-radius: 6px;
-  overflow: hidden;
+  overflow: clip;   /* not hidden: that can still be scrolled, and was, by words typed past the bottom */
   position: relative;
   border: 1px solid rgba(255,255,255,0.08);
   box-shadow: 0 4px 24px rgba(0,0,0,0.6);
@@ -5515,8 +5528,19 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
 .me-bg ~ .me-look.is-alpha { background: none; }
 
 /* ── Free-canvas selection ── */
+/* A middle grey, so the frame shows on a light slide as well as a dark one. */
+.ts-preview-stage { --ts-frame: #85858c; flex: none; }
+.ts-zoom {
+  position: absolute; left: 10px; bottom: 10px; z-index: 31; min-width: 48px; padding: 4px 8px;
+  background: var(--bg-input); border: 1px solid var(--border-md); border-radius: var(--radius);
+  color: var(--text-muted); font: 500 11px/1.3 var(--font); font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.ts-zoom:hover { color: var(--text); }
+.ts-has-rulers .ts-zoom { left: 28px; }
+.ts-hand, .ts-hand * { cursor: grab !important; }
+.ts-hand-down, .ts-hand-down * { cursor: grabbing !important; }
 .ts-preview-stage .ts-el-selected {
-  outline: 1.5px solid var(--selected-border);
+  outline: 1.5px solid var(--ts-frame);
   outline-offset: 0;
 }
 /* Pointing at a layer, and layers picked along with the primary one, show a faint fill: no outline, as on the Room stage. */
@@ -5524,9 +5548,10 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
   background-color: rgba(255,255,255,0.06);
 }
 /* In-place text editing (double-click a 'custom' text layer — see
-   beginInlineTextEdit): just the text cursor, no outline while typing. */
-.ts-preview-stage .ts-el-editing {
-  outline: none;
+   beginInlineTextEdit): the box stays outlined, as its handles size it while typing. */
+.ts-preview-stage .ts-el-editing, .ts-preview-stage .ts-el-editing:focus {
+  outline: 1.5px solid var(--ts-frame);
+  outline-color: var(--ts-frame) !important;   /* over the focus ring's brand colour */
   cursor: text;
 }
 /* Multi-selected (Shift/Cmd/Ctrl+click — see tsToggleMultiSelect), but not
@@ -5556,6 +5581,8 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
   box-shadow: 0 1px 4px rgba(0,0,0,0.45);
 }
 .ts-handle::after { content: ''; position: absolute; inset: -6px; }
+/* Handles reach outwards only, so the inside of a small box is still the
+   box, and shrink with it so they never lie over each other. */
 /* A corner's hit area reaches much further out than the dot itself — the
    ring beyond the dot rotates (tsBeginDrag's radius check), so it needs
    real room to land in, not the few px every OTHER handle's ::after gives
@@ -5563,7 +5590,10 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
    ring, so the cursor itself shows which gesture is about to start
    (2026-09-30: "I don't see the rotation from the corners" — the ring was
    too thin to reliably land in, with no way to tell it was even there). */
-.ts-handle-nw::after, .ts-handle-ne::after, .ts-handle-se::after, .ts-handle-sw::after { inset: -14px; }
+.ts-handle-nw::after { inset: -14px 0 0 -14px; }
+.ts-handle-ne::after { inset: -14px -14px 0 0; }
+.ts-handle-se::after { inset: 0 -14px -14px 0; }
+.ts-handle-sw::after { inset: 0 0 -14px -14px; }
 /* The rotate cursor: a circular arrow, the rotate handle's own icon, white
    with a dark rim so it reads on any slide — not the hand (2026-09-30: "the
    anchor points for rotation should not be hand, it should be the universal
@@ -5580,8 +5610,12 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
 .ts-handle-se { right: -7px; bottom: -7px; cursor: nwse-resize; }
 .ts-handle-sw { left: -7px;  bottom: -7px; cursor: nesw-resize; }
 /* Edge midpoints — pills along their edge */
-.ts-handle-n, .ts-handle-s { width: 22px; height: 8px; border-radius: 5px; }
-.ts-handle-w, .ts-handle-e { width: 8px; height: 22px; border-radius: 5px; }
+.ts-handle-n, .ts-handle-s { width: clamp(6px, calc(100% - 18px), 22px); height: 8px; border-radius: 5px; }
+.ts-handle-n::after { inset: -6px 0 0; }
+.ts-handle-s::after { inset: 0 0 -6px; }
+.ts-handle-w, .ts-handle-e { width: 8px; height: clamp(6px, calc(100% - 18px), 22px); border-radius: 5px; }
+.ts-handle-w::after { inset: 0 0 0 -6px; }
+.ts-handle-e::after { inset: 0 -6px 0 0; }
 .ts-handle-n { left: 50%; top: -5px;    transform: translateX(-50%); cursor: ns-resize; }
 .ts-handle-s { left: 50%; bottom: -5px; transform: translateX(-50%); cursor: ns-resize; }
 .ts-handle-w { top: 50%;  left: -5px;   transform: translateY(-50%); cursor: ew-resize; }
@@ -5599,13 +5633,13 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
   padding: 5px 8px; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.35);
 }
 /* A multi-selection's own frame: corner handles scale the whole group */
-.ts-group-frame { position: absolute; z-index: 29; pointer-events: none; outline: 1.5px solid rgba(255,255,255,0.85); }
+.ts-group-frame { position: absolute; z-index: 29; pointer-events: none; outline: 1.5px solid var(--ts-frame, #85858c); }
 .ts-group-frame .ts-handle { pointer-events: auto; }
 /* A picture hanging over the canvas: faint behind it, its frame and handles in front (tsPaintBleed). */
 .ts-bleed { position: absolute; pointer-events: none; }
 .ts-bleed > * { position: absolute; }
 .ts-bleed-pic { opacity: 0.3; pointer-events: auto; cursor: move; }
-.ts-bleed-frame { outline: 1.5px solid var(--selected-border); }
+.ts-bleed-frame { outline: 1.5px solid var(--ts-frame, #85858c); }
 .ts-bleed-frame .ts-handle { pointer-events: auto; }
 /* Cropping (theme_studio_crop.js): the whole picture, darkened outside the frame. */
 .ts-crop { position: absolute; z-index: 40; pointer-events: none; }
@@ -8263,44 +8297,35 @@ body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
 /* The Text button is a "T": the words, with everything else stripped out. */
 .ts-chip-t .ts-t { font: 800 14px/1 var(--font); letter-spacing: 0; }
 
-/* The order of service on every tab (service_strip.js): a compact card at the top of the left column, a fixed height for
-   each state (one line, or two lines and the bar when a service is on or about to start). Over time reads in the brand colour. */
+/* The order of service on every tab (service_strip.js): a compact card at the top of the left column. Every line has a fixed
+   height, so the countdown never moves it. Over time reads in the brand colour. */
 .svp-card { flex: none; display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); box-sizing: border-box; height: 40px; padding: 0 var(--space-3); background: var(--bg-panel); border: 1px solid var(--border-md); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); cursor: pointer; user-select: none; }
 .svp-card[hidden] { display: none; }
-.svp-card.running { height: 96px; }
-.svp-card.before, .svp-card.done { height: 68px; }
-.svp-card.moods { height: auto; padding-top: var(--space-2); padding-bottom: var(--space-2); }
-.svp-body { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.svp-mood { display: flex; align-items: center; gap: var(--space-2); min-width: 0; height: 24px; padding-top: var(--space-1); border-top: 1px solid var(--border); box-sizing: content-box; cursor: default; }
-.svp-mood[hidden] { display: none; }
-.svp-mood-name { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; font: 600 var(--fs-xs)/1.5 var(--font); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.svp-mood-name:hover { text-decoration: underline; }
-.svp-mood .output-toggle { flex: none; }
-.svp-card.linked { height: auto; padding-block: var(--space-2); }
+.svp-card:is(.before, .running, .done, .linked) { height: auto; padding-block: var(--space-2); }
 .svp-card.linked .svp-row2 { height: auto; }
 .svp-card.linked .svp-next { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; }
 .svp-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; height: 18px; }
-.svp-when { font-size: var(--fs-xs); color: var(--text-2); white-space: nowrap; }
+.svp-name.svp-lead { font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
+.svp-sub { display: flex; height: 16px; }
 .svp-card:hover { background: var(--bg-hover); }
 .svp-svg { display: block; }
 .svp-row1, .svp-row2 { display: flex; align-items: center; gap: var(--space-2); min-width: 0; height: 24px; }
 .svp-name { flex: 1; min-width: 0; font-size: var(--fs-sm); font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .svp-name.dim { font-weight: 600; color: var(--text-2); }
-.svp-count { flex: none; font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
+.svp-count { flex: none; font-size: var(--fs-base); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
 .svp-count.red { color: var(--brand); }
-.svp-more { flex: none; height: 18px; padding: 0 var(--space-2); border: 1px solid var(--border-md); border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font: 600 var(--fs-xs)/1 var(--font); cursor: pointer; }
+.svp-then { flex: 1; min-width: 0; font-size: var(--fs-sm); line-height: 16px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.svp-then b { font-weight: 600; color: var(--text); }
+.svp-more, .svp-main { flex: none; height: 24px; padding: 0 var(--space-2); border-radius: var(--radius-sm); font: 600 var(--fs-xs)/1 var(--font); cursor: pointer; }
+.svp-more { height: 18px; border: 1px solid var(--border-md); background: transparent; color: var(--text-2); }   /* in the heading, over the time it adds to */
 .svp-more:hover { background: var(--bg-hover); color: var(--text); }
 .svp-next { flex: 1; min-width: 0; font-size: var(--fs-xs); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.svp-main { flex: none; height: 22px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: var(--brand); color: #fff; font: 600 var(--fs-xs)/1 var(--font); cursor: pointer; }
+.svp-main { border: 0; background: var(--brand); color: #fff; }
 .svp-main:hover { background: var(--brand-hover); }
 .svp-link { flex: none; padding: 0; border: 0; background: transparent; color: var(--text); font: 600 var(--fs-xs)/1 var(--font); text-decoration: underline; cursor: pointer; }
-.svp-hint { flex: none; display: flex; align-items: center; gap: var(--space-2); margin-top: -4px; padding: 0 var(--space-2); font-size: var(--fs-xs); color: var(--text-3); }
-.svp-hint span { flex: 1; }
-.svp-hint button { border: 0; background: transparent; color: var(--text-3); font-size: var(--fs-md, 14px); cursor: pointer; }
-.svp-hint button:hover { color: var(--text); }
-.svp-bar { height: 3px; border-radius: 2px; background: var(--border-md); overflow: hidden; }
-.svp-bar.none { background: transparent; }
-.svp-bar i { display: block; height: 100%; transition: width 0.4s linear; }
+/* How much of the part's time has gone */
+.svp-bar { height: 3px; margin-top: 2px; border-radius: 2px; background: color-mix(in srgb, var(--green, #34c759) 18%, transparent); overflow: hidden; }
+.svp-bar i { display: block; height: 100%; background: var(--green, #34c759); transition: width 0.4s linear; }
 .svp-editor-back { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.5); }
 .svp-editor { width: min(760px, 94vw); max-height: 88vh; display: flex; flex-direction: column; padding: 20px 22px 0; background: var(--bg-card); border: 1px solid var(--border-md); border-radius: 14px; color: var(--text); overflow: hidden; }
 .svp-editor h3 { margin: 0; font-size: 16px; }
@@ -8314,8 +8339,6 @@ body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
 #timer-view .svc-header-right { display: flex; align-items: center; gap: 8px; }
 #timer-view .svc-header-right .svc-edit-btn { height: 34px; display: inline-flex; align-items: center; }
 
-.svp-startnote { font-size: 12px; color: var(--text-2); }
-.svp-startnote.late { color: var(--red, #ed1c24); }
 
 /* The order of service editor: the title and the saved order of service on the left, the time now large on the
    right; one start bar with Start service; rows of in, drag, name, length, worked-out start and a "…" menu. */
@@ -8351,7 +8374,6 @@ body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
 .oos-why { flex-basis: 100%; text-align: right; color: var(--red); font-size: 13px; }
 .oos-startbar input[type="time"] { font: 14px var(--font); padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border-md); background: transparent; color: var(--text); }
 .oos-dim { color: var(--text-2); }
-.oos-dim.late { color: var(--red, #ed1c24); }
 .oos-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green, #34c759); }
 .oos-startbtn, .oos-endbtn { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 8px; font: 600 14px var(--font); cursor: pointer; }
 .oos-startbtn { border: 1px solid var(--brand); background: var(--brand); color: #fff; }
@@ -8362,12 +8384,12 @@ body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
 .oos.changed .oos-startbtn:hover:not(:disabled) { background: var(--bg-card); }
 .oos-endbtn { border: 1px solid var(--border-md); background: transparent; color: var(--text); }
 .oos-endbtn:hover { background: var(--bg-card); }
-.oos-cols, .oos-row { display: grid; grid-template-columns: 22px 18px minmax(0, 1.5fr) minmax(0, 1fr) 90px 130px 96px 30px; gap: 10px; align-items: center; }
+.oos-cols, .oos-row { display: grid; grid-template-columns: 22px 18px minmax(0, 1.5fr) minmax(0, 1fr) 90px 130px 124px 30px; gap: 10px; align-items: center; }
 .oos-cols { margin-top: 16px; padding-bottom: 6px; font-size: 12px; color: var(--text-3); border-bottom: 1px solid var(--border-md); }
 .oos-row { padding: 7px 0; border-bottom: 1px solid var(--border-md); font-size: 14px; }
 .oos-row.dragging { opacity: 0.4; }
 .svp-editor.oos.with-lights { width: min(1040px, 94vw); }
-.oos.with-lights .oos-cols, .oos.with-lights .oos-row { grid-template-columns: 22px 18px minmax(0, 1.5fr) minmax(0, 1fr) 84px 120px 130px 88px 30px; }
+.oos.with-lights .oos-cols, .oos.with-lights .oos-row { grid-template-columns: 22px 18px minmax(0, 1.5fr) minmax(0, 1fr) 84px 120px 130px 124px 30px; }
 .oos-row .oos-mood { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 6px; border: 1px solid var(--border-md); border-radius: 6px; background: var(--bg-input); color: var(--text); font: 13px var(--font); text-align: left; cursor: pointer; }
 .oos-row .oos-mood:hover:not(:disabled) { border-color: var(--text-3); }
 .oos-row .oos-mood:disabled { opacity: 0.45; cursor: default; }
@@ -8382,6 +8404,25 @@ body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
 .oos-row .oos-name:hover, .oos-row .oos-name:focus { border-color: var(--border-md); background: var(--bg-input); }
 .oos-row .svp-len { font: 14px var(--font); padding: 5px 7px; border-radius: 6px; border: 1px solid var(--border-md); background: var(--bg-input); color: var(--text); min-width: 0; }
 .oos-row .svp-ewhen { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.oos-was { color: var(--text-3); }
+.oos-to { font-weight: 600; color: var(--text); }
+.oos-end :is(.oos-to, .oos-was) { display: inline; font-size: inherit; }
+/* Time for the running part, under its row */
+.oos-add { grid-column: 3 / -1; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-1) 6px; font-size: var(--fs-sm); }
+.oos-add-name { color: var(--text-2); margin-right: var(--space-1); }
+.oos-add-pick { display: inline-flex; align-items: center; height: 30px; border: 1px solid var(--border-md); border-radius: var(--radius-sm); background: var(--bg-input); overflow: hidden; }
+.oos-add-pick:focus-within { border-color: var(--text-3); }
+.oos-add-typed { display: inline-flex; align-items: center; gap: var(--space-1); height: 100%; padding: 0 var(--space-3); border: solid var(--border-md); border-width: 0 1px; color: var(--text-2); cursor: text; }
+.oos-add .modal-btn.off { visibility: hidden; }
+.oos-step { height: 100%; padding: 0 var(--space-3); border: 0; background: transparent; color: var(--text); font: 600 var(--fs-sm)/1 var(--font); font-variant-numeric: tabular-nums; cursor: pointer; }
+.oos-step:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.oos-step:focus-visible { outline: 2px solid var(--text-3); outline-offset: -2px; }
+.oos-step:disabled { opacity: 0.45; cursor: default; }
+.oos-add-min { width: 34px; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: var(--text); font: 600 var(--fs-sm)/1 var(--font); font-variant-numeric: tabular-nums; text-align: right; appearance: textfield; -moz-appearance: textfield; }
+.oos-add-min::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }   /* −5 and +5 are beside it */
+.oos-add-says { margin-left: var(--space-1); color: var(--text); font-variant-numeric: tabular-nums; }
+.oos-add-clash { flex-basis: 100%; color: var(--brand); }
+.oos-add-clash:empty { display: none; }
 .oos-row .oos-who { font-weight: 400; color: var(--text-2); }
 .oos-check { grid-column: 3 / -1; padding: 0 6px; font-size: var(--fs-xs); color: var(--brand); }
 .oos-more { position: relative; }
@@ -8410,15 +8451,13 @@ body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
 .oos-auto label { cursor: pointer; }
 .oos-auto b { display: block; color: var(--text); font-weight: 600; }
 .oos-auto-hint { display: block; font-size: var(--fs-xs); color: var(--text-3); }
-.oos-footbtns button { padding: 7px 16px; border-radius: 8px; border: 1px solid var(--border-md); background: transparent; color: var(--text); font: 600 13px var(--font); cursor: pointer; }
-.oos-footbtns #svp-save { background: var(--bg-input); }
-.oos-footbtns button:hover { background: var(--bg-input); }
 
 /* Timer cards: black, with the time large in the middle (the name sits small at the bottom). A designed segment (one with
    scenes, the Preservice ones) keeps its thumbnail and the small time chip. */
 .timer-card-preview:not(.is-designed) .timer-card-bg { display: none; }
 .timer-card-preview:not(.is-designed) .timer-card-readout { position: absolute; inset: 0 0 18px 0; z-index: 1; display: flex; align-items: center; justify-content: center; flex: none; padding: 0; background: none; border-radius: 0; font-size: clamp(30px, 3.9vw, 48px); font-weight: 800; letter-spacing: -0.01em; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .timer-card-preview.is-pending:not(.is-designed) .timer-card-readout { color: #fff; font-weight: 700; }
+.timer-card-preview.is-pending:not(.is-designed) .timer-card-readout.is-unset { font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--text-2); }
 .timer-card.is-done .timer-card-preview:not(.is-designed) .timer-card-readout { color: var(--text-3); }
 /* The foot is itself positioned, so the time would be laid out inside that one row (the bottom edge); lift it out so the
    time can fill the card and sit in the middle, with the name staying small at the bottom left. */
@@ -8691,8 +8730,8 @@ select option:checked { background: var(--menu-selected); }
 .kh-logo[aria-expanded="false"]:is(:hover, :focus-visible) .kh-hint { opacity: 1; }
 .kh-panel { position: fixed; z-index: 61; width: min(380px, calc(100vw - 24px)); height: 540px; display: flex; flex-direction: column; border: 1px solid var(--border-md); border-radius: var(--radius-lg); background: var(--bg-panel); box-shadow: var(--shadow-md); overflow: hidden; transform-origin: 100% 100%; animation: m-window 200ms var(--ease-out); }
 .kh-panel[hidden] { display: none; }
-/* The mood window and the order of service lie over everything; the helper stays on top of them. */
-body:has(.mw-shade, .svp-editor-back) :is(.kh-logo, .kh-panel) { z-index: 2001; }
+/* The order of service lies over everything; the helper stays on top of it. */
+body:has(.svp-editor-back) :is(.kh-logo, .kh-panel) { z-index: 2001; }
 .mw-controls { padding-bottom: 80px; }
 .kh-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
 .kh-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; }

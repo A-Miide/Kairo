@@ -76,10 +76,14 @@ pub struct Candidate {
     /// on screen less than a minute ago (paths.rs called_alike).
     pub returning: bool,
     pub corrected_from: Option<VerseId>,
+    /// Where in the words heard it was cited, when that was before now (its book or chapter settled by the words after
+    /// it): what the preacher has said since then is talk about it (called.rs).
+    pub said_from: Option<u64>,
     /// The speech the path found it in, when that's a stretch of its own.
     pub source: Option<String>,
     /// A stretch of speech found word for word in this verse alone, as the search box would find it:
-    /// offered even where nothing in the sermon points at it (paths.rs unique_phrase).
+    /// offered even where nothing in the sermon points at it (paths.rs unique_phrase). So is a meaning match
+    /// with the verse's own words (meaning.rs own_words), and a famous line (named.rs LINES).
     pub unique_phrase: bool,
 }
 
@@ -98,6 +102,7 @@ impl Candidate {
             twin_resolved: false,
             returning: false,
             corrected_from: None,
+            said_from: None,
             source: None,
             unique_phrase: false,
         }
@@ -110,6 +115,12 @@ impl Candidate {
 
     pub fn evidence(mut self, e: Evidence) -> Candidate {
         self.evidence = e;
+        self
+    }
+
+    /// Cited where the words heard stood at `words`, not now.
+    pub fn said_from(mut self, words: u64) -> Candidate {
+        self.said_from = Some(words);
         self
     }
 
@@ -153,8 +164,8 @@ pub struct Held {
 #[derive(Clone, Debug, Default)]
 pub struct Throttles {
     pub next_verse_at: u64,
-    /// Where the last step ("the next three verses") was said, in words.
-    pub step_said_at: Option<u64>,
+    /// Calls of a step ("next verse") in words heard up to here were acted on, or let go (steps.rs).
+    pub steps_heard_to: Option<u64>,
     /// When "the next chapter" was last gone to.
     pub chapter_step_at: Option<u64>,
     pub bare_number_at: u64,
@@ -321,15 +332,24 @@ impl Engine {
                 self.on_speech(seg, now)
             }
             Event::OperatorSent(v) => {
+                self.operator_acted(now);
                 self.stepped_to(v, now);
+                self.follow_from(v, now);
                 self.mark_shown(v, now);
             }
-            Event::OperatorCited(verses) => self.operator_cited(verses, now),
+            Event::OperatorCited(verses) => {
+                self.operator_acted(now);
+                self.operator_cited(verses, now);
+            }
             Event::OperatorStep(verse) => {
+                self.operator_acted(now);
                 self.operator_cited(vec![verse], now);
                 self.mark_shown(verse, now);   // up with Auto-send off too
             }
-            Event::Restored { up, taken_down } => self.restored(up, taken_down, now),
+            Event::Restored { up, taken_down } => {
+                self.operator_acted(now);
+                self.restored(up, taken_down, now);
+            }
             Event::Singing(on) => {
                 if self.screen.singing && !on {
                     self.screen.singing_off_at = Some(now);
@@ -341,12 +361,17 @@ impl Engine {
             Event::SongPack(pack) => self.songs.set_pack(pack),
             Event::SlidesSet { slides, decks, exclude } => self.slides.set(slides, decks, exclude),
             Event::SlideLookup(on) => self.slides.set_on(on),
-            Event::ScreenCleared => self.screen.up = None,
+            Event::ScreenCleared => {
+                self.operator_acted(now);
+                self.screen.up = None;
+            }
             Event::RangeNext => {
+                self.operator_acted(now);
                 self.screen.stepped_off = None;   // their press moves the passage wherever it goes next
                 self.request_range_advance("the operator's Next", now);
             }
             Event::RangeJump(v) => {
+                self.operator_acted(now);
                 self.jump_range_to(v, now);
             }
             Event::RangeClear => self.clear_range(now),
@@ -363,6 +388,7 @@ impl Engine {
             }
             Event::Reconnected => self.forget_utterance(),
             Event::Timer(TimerId::RestatedChapter(id)) => self.on_restated_timer(id, now),
+            Event::Timer(TimerId::VerseOneSaid(id)) => self.on_verse_one_said(id, now),
             Event::Timer(TimerId::ParaphrasePause(id)) => self.on_paraphrase_pause(id, now),
             Event::Answer(Answer::Compare { id, scores }) => self.on_compare(id, &scores, now),
             Event::Answer(Answer::Paraphrase { id, candidates }) => self.on_paraphrase(id, candidates, now),
@@ -375,6 +401,7 @@ impl Engine {
         }
         let mut out = std::mem::take(&mut self.out);
         self.drop_misheard_in_same_breath(&mut out.effects);
+        one_change_at_a_time(&mut out.effects);
         out
     }
 
@@ -863,6 +890,7 @@ impl Engine {
             }
         }
         if let Some(d) = taken_down {
+            self.screen.taken_down = Some(d);
             self.screen.recent_detections.insert(d, now);
             self.screen.corrected_away = up.map(|u| super::state::CorrectedAway { verse: d, replaced_by: u, at: now });
         }
@@ -939,6 +967,22 @@ impl Engine {
         self.called_shown(v);
         if self.chapter_pending.as_ref().is_some_and(|p| p.book == r.book && p.chapter == r.chapter) {
             self.chapter_pending = None;
+        }
+    }
+}
+
+/// What was heard at one moment changes the screen once, to where it ended up: Hebrews 4:2 found in the words and 4:3 called
+/// by its number, in the same words, flashed 4:2 (four services, 1 Jan 2027). The verses passed through are offered.
+fn one_change_at_a_time(effects: &mut [Effect]) {
+    let Some(last) = effects.iter().rev().find_map(|e| match e {
+        Effect::Show { verses, target: Target::Screen, .. } => verses.first().copied(),
+        _ => None,
+    }) else { return };
+    for e in effects.iter_mut() {
+        if let Effect::Show { verses, target, .. } = e {
+            if *target == Target::Screen && verses.first() != Some(&last) {
+                *target = Target::Suggestions;
+            }
         }
     }
 }

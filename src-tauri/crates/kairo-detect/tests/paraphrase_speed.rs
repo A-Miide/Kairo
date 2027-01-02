@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 
 use kairo_bible::{Book, Corpus, VerseId, VerseRef};
-use kairo_detect::engine::{Answer, Config, Effect, Engine, Event, MeaningHit, MeaningThresholds, Output, Request, Segment, Target, TimerId};
+use kairo_detect::engine::{Answer, Config, Effect, Engine, Event, MeaningHit, MeaningThresholds, Method, Output, Request, Segment, Target, TimerId};
 use kairo_detect::knowledge::Knowledge;
 use kairo_detect::lexical::Wordings;
 
@@ -233,4 +233,62 @@ fn songs_are_not_searched_by_meaning() {
     let mut spoken = engine();
     let (out, _) = say(&mut spoken, SAID, 1_000, true, None);
     assert!(!searches(&out).is_empty(), "the same words spoken were not searched");
+}
+
+/// Says `text` with the kinds of match the app hides hidden, answers its last search with `found`, then goes quiet: where
+/// the first of them went.
+fn said_then_found(text: &str, found: &[(&str, u16, u16, f32, f32)]) -> Option<Target> {
+    let hidden_offers = [Method::Paraphrase, Method::NamedPassage].into();
+    let mut e = Engine::new(K.clone(), Config { meaning: true, meaning_thresholds: MeaningThresholds::BGE_SMALL, hidden_offers, audit_off: WORD_MATCHERS.map(String::from).to_vec(), ..Config::default() });
+    let id_of = |b: &str, c, v| K.id(VerseRef::new(Book::from_name(b).unwrap(), c, v)).unwrap();
+    let (outs, t) = say(&mut e, text, 0, true, Some(1));
+    let (id, windows) = outs.iter().flat_map(|o| &o.requests).filter_map(|r| if let Request::Paraphrase { id, windows, .. } = r { Some((*id, windows)) } else { None }).last().unwrap();
+    // Found in the words as said: another window leaves out asides, "right" among them.
+    let window = windows.iter().position(|w| w.trim_end_matches('.') == text).unwrap();
+    let hits: Vec<MeaningHit> = found.iter().map(|&(b, c, v, rr, cos)| MeaningHit { window, ..hit(id_of(b, c, v), rr, cos) }).collect();
+    let first = hits[0].verse;
+    let answer = e.handle(Event::Answer(Answer::Paraphrase { id, candidates: hits }), t + 400);
+    let pause = e.handle(Event::Timer(TimerId::ParaphrasePause(id)), t + 3_000);
+    [answer, pause].iter().filter_map(|o| shows(o, first)).find(|t| *t != Target::Drop)
+}
+
+// "Enough is enough", 2 Jan 2027, played at normal speed: eight verses quoted without their reference never showed.
+#[test]
+fn a_quote_with_its_small_words_moved_goes_up() {
+    let said = "cast not therefore away your confidence because it has a gift recompense of reward";
+    assert_eq!(said_then_found(said, &[("Hebrews", 10, 35, 0.9995, 0.865), ("Proverbs", 3, 26, 0.0003, 0.744)]), Some(Target::Screen));
+}
+
+#[test]
+fn a_verse_on_the_same_theme_does_not_hold_back_the_one_quoted() {
+    let said = "and that light shines in the darkness and the darkness comprehended it not";
+    assert_eq!(said_then_found(said, &[("John", 1, 5, 0.9993, 0.732), ("Psalms", 139, 12, 0.9879, 0.703)]), Some(Target::Screen));
+}
+
+#[test]
+fn a_verse_said_in_its_own_words_is_offered_when_another_comes_as_close() {
+    let said = "thou shalt serve the Lord and he shall bless so blessing those who are not serving is wasting your mouth";
+    assert_eq!(said_then_found(said, &[("Exodus", 23, 25, 0.9998, 0.758), ("Deuteronomy", 6, 13, 0.9997, 0.75)]), Some(Target::Suggestions));
+}
+
+#[test]
+fn praise_and_prayer_stay_hidden_however_sure_the_cross_encoder_is() {
+    for (said, verse) in [
+        ("thank you Jesus in Jesus precious name we have prayed", ("Colossians", 1, 3, 0.9975, 0.757)),
+        ("in the name of Jesus thank you father", ("Ephesians", 5, 20, 0.9989, 0.737)),
+        ("now everyone in front lift up your right hand to heaven", ("Deuteronomy", 32, 40, 0.9984, 0.774)),
+    ] {
+        assert_eq!(said_then_found(said, &[verse]), None, "{said}");
+    }
+}
+
+#[test]
+fn a_famous_line_is_offered_and_a_story_named_in_passing_is_not() {
+    let at = |text: &str, b: &str, c, v| {
+        let mut e = Engine::new(K.clone(), Config { hidden_offers: [Method::NamedPassage].into(), ..Config::default() });
+        let verse = K.id(VerseRef::new(Book::from_name(b).unwrap(), c, v)).unwrap();
+        say(&mut e, text, 0, true, None).0.iter().filter_map(|o| shows(o, verse)).find(|t| *t != Target::Drop)
+    };
+    assert_eq!(at("he told Moses tell them I am that I am sent you", "Exodus", 3, 14), Some(Target::Suggestions));
+    assert_eq!(at("you have to be a good samaritan to your neighbour", "Luke", 10, 30), None);
 }

@@ -124,7 +124,7 @@
       if (!layer || layer.visible === false) continue;
       const ov = style[layer.id] || {};
       if (ov.visible === false) continue;
-      layer = withOverride(layer, ov, layerKeys);
+      layer = withOverride(layer, ov, layer.type === 'text' && root.overrideKeysOf ? root.overrideKeysOf(layer) : layerKeys);
       const mode = ov.blendMode !== undefined ? ov.blendMode : layer.blendMode;
 
       if (layer.type === 'background') {
@@ -202,7 +202,7 @@
           font: { family, size, weight: num(ov.font && ov.font.weight != null ? ov.font.weight : f.weight, 400), italic: !!(ov.font && ov.font.italic != null ? ov.font.italic : f.italic),
             lineHeight: num(ov.font && ov.font.lineHeight != null ? ov.font.lineHeight : f.lineHeight, 1.15), letterSpacing: num(ov.font && ov.font.letterSpacing != null ? ov.font.letterSpacing : f.letterSpacing), caps: transform === 'uppercase' },
           align: ov.align || layer.align || 'left',
-          fill: layer.colorFill === 'gradient' && !ov.color ? { kind: 'gradient', stops: gradientStops(layer), angle: layer.angle != null ? layer.angle : 135, opacity } : { kind: 'solid', color: parseColor(color, opacity) },
+          fill: layer.colorFill === 'gradient' && (!ov.color || ov.colorFill === 'gradient') ? { kind: 'gradient', stops: gradientStops(layer), angle: layer.angle != null ? layer.angle : 135, opacity } : { kind: 'solid', color: parseColor(color, opacity) },
           shadow: ov.shadow || layer.shadow });
         continue;
       }

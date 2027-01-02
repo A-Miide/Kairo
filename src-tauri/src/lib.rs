@@ -197,7 +197,7 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
     let service_menu = SubmenuBuilder::new(app, "Service")
         .text("menu-service-start", "Start Service")
         .text("menu-run-segment-next", "Next Part")
-        .text("menu-service-extend", "Add 5 Minutes")
+        .text("menu-service-extend", "Add Time…")
         .text("menu-service-finish", "Finish Service")
         .separator()
         .text("menu-service-edit", "Edit Order of Service…")
@@ -1814,8 +1814,9 @@ pub fn run() {
                 // false) — unlike the menu's on-demand "Check for Updates…", a
                 // background check the user didn't ask for shouldn't ever pop up
                 // just to say "you're fine".
+                // A test copy (its own identifier) stays what it is: the release would replace it.
                 #[cfg(not(debug_assertions))]
-                {
+                if handle2.config().identifier == "com.kairo.scripture" {
                     let handle3 = handle2.clone();
                     tauri::async_runtime::spawn(async move {
                         // Small delay so the UI settles before we show a banner.

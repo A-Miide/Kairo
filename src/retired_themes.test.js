@@ -28,5 +28,5 @@ test('one the church renamed, restyled or gave its own picture stays listed', ()
 test('other themes are not touched', () => assert.equal(isRetired(theme('full-bg')), false));
 
 test('the retired themes still ship, so decks using them keep their look', () => {
-  for (const id of ['dox-harbour', 'dox-ridge', 'dox-chapel', 'dox-clear']) assert.ok(source.includes(`{ id: '${id}', name:`), id);
+  for (const id of ['dox-harbour', 'dox-ridge', 'dox-chapel', 'dox-clear', 'numbered-olive', 'numbered-tall', 'numbered-cut', 'numbered-card']) assert.ok(source.includes(`{ id: '${id}', name:`), id);
 });

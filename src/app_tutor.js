@@ -143,7 +143,7 @@
     else if (['bible', 'slides', 'songs', 'media', 'timer'].includes(a.screen)) { s.app = 'main'; then = () => showTab(a.screen); }
     else if (a.screen === 'screens') { s.app = a.screen; s.quiet = true; then = () => showView(a.view); }
     else s.pane = a.screen;
-    // The Moods window lies over everything; only Screens' own tabs put it away by themselves.
+    // Moods is put away with Screens; its own tabs do that by themselves.
     s.before = () => { if (a.screen !== 'screens') window.KairoMoodWindow?.close(); then(); };
     return s;
   }
@@ -155,6 +155,7 @@
       pane: open('#settings-modal') ? q('.settings-nav-item.active')?.dataset.pane || '' : null,
       looks: open('#looks-modal'),
       screens: !!window.KairoShow?.isOpen(),
+      moods: !!window.KairoMoodWindow?.isOpen(),
       lights: !window.KairoShow?.isOpen() && !!q('.ls-overlay'),
       focus: document.activeElement,
     };
@@ -162,13 +163,14 @@
   async function putBack(was) {
     await window.KairoTours.settled();
     if (session) return;   // opened again meanwhile
-    window.KairoMoodWindow?.close();
+    if (!was.moods) window.KairoMoodWindow?.close();
     if (!was.screens) window.KairoShow?.close();
     if (!was.lights) window.KairoLightsStudio?.close();
     if (!was.looks && open('#looks-modal')) window.KairoThemeStudio?.close();
     if (was.pane === null && open('#settings-modal')) closeModal();
     if (was.view && currentCenterView !== was.view) showCenterView(was.view);
     if (was.screens && !window.KairoShow?.isOpen()) window.KairoShow?.open({ quiet: true });
+    if (was.moods && !window.KairoMoodWindow?.isOpen()) window.KairoShow?.openMoods({});
     if (was.lights && !q('.ls-overlay')) window.KairoLightsStudio?.open({ quiet: true });
     if (was.looks && !open('#looks-modal')) q('#looks-btn')?.click();
     if (was.pane !== null) {

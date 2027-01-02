@@ -30,6 +30,7 @@ function openThemeStudio() {
   looksModal?.classList.remove('hidden');
   looksBtn?.classList.add('active');
   resetThemeHistory();
+  tsResetView();
   // Every group starts collapsed on each fresh visit to Theme Studio — a
   // long theme list (Bible/Lyrics/Slides plus every imported bundle) reading
   // as one tall wall of slides otherwise. Toggling a group back open still
@@ -50,7 +51,8 @@ function openThemeStudio() {
 function askBeforeLeaving(anchor, go) {
   let scope = null;
   if (!looksModal.classList.contains('hidden')) {
-    if (tsMode === 'item') { settleItemEdits(); scope = 'slide'; } else { tsCommitActiveEdit(null); themeHistory.settle(); scope = 'theme'; }
+    tsFinishEdits();
+    scope = tsMode === 'item' ? 'slide' : 'theme';
   } else if (document.getElementById('svc-fullscreen')?.checkVisibility()) scope = 'slide';
   return !!scope && window.KairoLiveEdit.askToSave(anchor, scope, { dismiss: 'stay', onDone: go });
 }
@@ -390,7 +392,7 @@ function renderScenePaceControls(host, item) {
     const finale = p.finaleSec > 0 && item.scenes.length > 1;
     return `About ${per} s per slide` + (finale ? `, then ${item.scenes[item.scenes.length - 1].name || 'the last slide'}.` : '.');
   };
-  const rows = [prop('Pace', makeSelect([
+  const rows = [prop('Slide timing', makeSelect([
     { label: 'The countdown sets it', value: 'countdown' },
     { label: 'Each slide\'s own time', value: 'fixed' },
   ], pace.mode, v => savePace({ mode: v }, true)))];

@@ -196,6 +196,12 @@
   }
   // A number that is a drawing, as big as the slide: `draw(scale)` answers a canvas.
   const drawn = (layer, draw) => ({ ...layer, type: 'image', binding: undefined, src: '', draw, fit: 'fill', pos: { x: 0, y: 0, w: W, h: H }, rotation: 0 });
+  // The colours a number is painted in, and how far along each is: its gradient's points, or its own colour.
+  const inksOf = (layer) => {
+    if (layer.colorFill !== 'gradient') return [[0, layer.color]];
+    if ((layer.gradientStops || []).length) return layer.gradientStops.map(s => [Math.max(0, Math.min(1, s.pos / 100)), s.color]);
+    return [[0, layer.color], [1, layer.color2 || layer.color]];
+  };
   // One digit runs from top to bottom and off the right edge; two or three stand on each other.
   function stacked(layer, text) {
     const p = layer.pos, n = text.length, gap = n > 2 ? 20 : 26, past = n > 2 ? 22 : n > 1 ? 44 : 75, out = n > 2 ? 37 : n > 1 ? 67 : text === '1' ? 340 : 280;
@@ -204,7 +210,7 @@
     const wide = Math.max(...each.map(d => d.w)), mid = p.x + p.w + out - wide / 2, top = p.y - past;
     const draw = (scale = 1) => {
       const c = canvas(scale), x = c.getContext('2d'), fade = x.createLinearGradient(p.x + p.w - 1220, p.y + 200, p.x + p.w, p.y + p.h);
-      fade.addColorStop(0, layer.color); fade.addColorStop(1, layer.colorFill === 'gradient' && layer.color2 ? layer.color2 : layer.color);
+      inksOf(layer).forEach(([at, color]) => fade.addColorStop(at, color));
       x.scale(scale, scale);
       x.fillStyle = fade; x.shadowColor = 'rgba(0,0,0,0.7)'; x.shadowBlur = 70 * scale; x.shadowOffsetX = -14 * scale; x.shadowOffsetY = 22 * scale;
       each.forEach((d, i) => { x.font = faceOf(layer.font, 100 * d.k); x.fillText(d.t, mid - d.w / 2 + d.m.left * d.k, top + i * (tall + gap) + d.m.up * d.k); });
@@ -298,10 +304,11 @@
 
   // ── One slide ──
   const moved = (pos, by) => (by ? { x: pos.x + (by.dx || 0), y: pos.y + (by.dy || 0), w: pos.w + (by.dw || 0), h: pos.h + (by.dh || 0) } : pos);
+  const ownInk = (ov) => Object.fromEntries(['colorFill', 'color2', 'gradientStops', 'angle', 'numeral'].filter(k => ov[k] !== undefined).map(k => [k, ov[k] === null ? undefined : ov[k]]));
   // The layer with the slide's own changes in it, and the changes that are left to make.
   function settled(layer, ov) {
     if (!ov) return { layer, own: false };
-    return { layer: { ...layer, ...(ov.pos ? { pos: ov.pos } : {}), ...(ov.color ? { color: ov.color, colorFill: 'solid' } : {}), font: { ...layer.font, ...(ov.font || {}) } }, own: !!ov.pos };
+    return { layer: { ...layer, ...(ov.pos ? { pos: ov.pos } : {}), ...(ov.color ? { color: ov.color, colorFill: 'solid' } : {}), ...ownInk(ov), font: { ...layer.font, ...(ov.font || {}) } }, own: !!ov.pos };
   }
   // The heading on one line, smaller when it is long; over two when that would make it too small to read.
   function headed(layer, text) {

@@ -30,7 +30,7 @@ test('the camera covers the background when it fills the screen, not in a split'
 });
 
 // One drawing of an LED wall's feed: which pictures went into its two pieces, in order.
-function drawn({ zone, cameraOpacity = '1', clipReady = true }) {
+function drawn({ zone, cameraOpacity = '1', clipReady = true, sent = null }) {
   const calls = [];
   let alpha = 1;
   const g = { clearRect() {}, set globalAlpha(v) { alpha = v; }, drawImage: (m, sx, sy, sw, sh, x) => calls.push([m.name, alpha, x]) };
@@ -38,8 +38,10 @@ function drawn({ zone, cameraOpacity = '1', clipReady = true }) {
   const clip = { name: 'clip', tagName: 'VIDEO', readyState: clipReady ? 4 : 0, videoWidth: 1920, videoHeight: 1080, currentTime: 1 };
   const canvas = { width: 100, height: 100, getContext: () => g };
   const layer = { dataset: zone ? { zone } : {}, style: {}, querySelectorAll: () => [camera] };
-  vm.runInNewContext(`${fn('drawPanels')}\ndrawPanels()`, {
-    window: { innerWidth: 100, innerHeight: 100, KairoMoodColors: {} }, MONITOR: false, panelKey: 'k', panelDrawn: '', panelFrame: 0,
+  const media = sent && { m: { name: 'sent', tagName: 'VIDEO', readyState: 4, videoWidth: 1920, videoHeight: 1080, currentTime: 2, __wall: 1 }, paint: null, fit: 'cover', ...sent };
+  vm.runInNewContext(`${fn('drawWallMedia')}\n${fn('drawPanels')}\ndrawPanels()`, {
+    wallMedia: () => (media ? [media] : []),
+    window: { innerWidth: 100, innerHeight: 100, KairoMoodColors: {}, KairoScreens: require('./screens_logic.js') }, MONITOR: false, panelKey: 'k', panelDrawn: '', panelFrame: 0,
     panelPlan: { aspect: 16 / 9, panels: [{ out: { x: 0, y: 0, w: 0.4, h: 1 }, part: { x: 0, y: 0, w: 0.5, h: 1 } }, { out: { x: 0.6, y: 0, w: 0.4, h: 1 }, part: { x: 0.5, y: 0, w: 0.5, h: 1 } }] },
     clipSlots: { background: { key: 'c', opacity: '1', el: clip } }, requestAnimationFrame: () => 1,
     getComputedStyle: (e) => ({ opacity: e.shown }), document: { getElementById: (id) => (id === 'panel-layer' ? canvas : layer) },
@@ -62,6 +64,11 @@ test('a camera shows on the wall while the background is still loading', () => {
 
 test('a camera in a split is not drawn into the pieces', () => {
   assert.deepEqual(drawn({ zone: 'part' }).map(c => c[0]), ['clip', 'clip']);
+});
+
+test('a sent video on the whole wall goes over the background and the camera, in every piece', () => {
+  assert.deepEqual(drawn({ sent: { seen: 1 } }).slice(-2), [['sent', 1, 0], ['sent', 1, 60]]);
+  assert.deepEqual(drawn({ sent: { seen: 0.4 } }).map(c => c[0]), ['clip', 'clip', 'camera', 'camera', 'sent', 'sent'], 'fading in, what is under it still shows');
 });
 
 test('the stream leaves the background out where its camera is', () => {

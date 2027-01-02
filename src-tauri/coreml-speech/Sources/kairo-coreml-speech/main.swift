@@ -82,6 +82,9 @@ struct SongDecoding {
 let maxBehind = 4.0
 let maxBehindHard = 15.0
 let maxBehindSinging = 1.0
+/// Decoding a stalled stretch again holds the newest sound back a second or two. As a song began that was taken for falling
+/// behind and its first words were dropped: this long after, that wait isn't counted.
+let repairCaughtUpSecs = 10.0
 /// Decoding at least this much faster than real time catches up on a backlog instead of dropping it.
 let minPace = 1.25
 /// The pace is measured over this much of the latest audio.
@@ -329,6 +332,8 @@ final class Transcriber {
     /// what it has heard so far. Its words go out with the live text, so nothing found in a stall arrives late.
     var side: NemotronSnapshot?
     var sideText = ""
+    /// When a stretch the recogniser had stalled on was last decoded again, and how long that took.
+    var repair: (at: Date, took: Double)?
 
     init(engine: Engine) async {
         self.engine = engine
@@ -396,6 +401,12 @@ final class Transcriber {
         return doubts(timings).filter { from <= $0.word && $0.word < to }.map { Doubt(word: $0.word - from, written: $0.written, sure: $0.sure, others: $0.others) }
     }
 
+    /// The time the latest repair took, for as long as the sound that waited behind it may still be waiting.
+    func heldBack() -> Double {
+        guard let r = repair, Date().timeIntervalSince(r.at) < repairCaughtUpSecs else { return 0 }
+        return r.took
+    }
+
     func words() async -> [String] {
         await engine.partial().split(whereSeparator: \.isWhitespace).map(String.init)
     }
@@ -459,7 +470,9 @@ final class Transcriber {
             let to = Int(max(0, timings[gapTokens].startTime - 0.1) * sampleRate) - historyStart
             let from = max(0, g - historyStart)
             if to > from + Int(sampleRate) / 2, to <= history.count {
+                let began = Date()
                 let found = await decodeFresh(Array(history[from..<to]))
+                repair = (Date(), Date().timeIntervalSince(began))
                 if debugGaps { FileHandle.standardError.write("[gap] decoded \(Double(to - from) / sampleRate)s: \(found)\n".data(using: .utf8)!) }
                 if found.split(whereSeparator: \.isWhitespace).count >= 2 {
                     // In order: the words before the stall end their sentence, then the words found in it.
@@ -787,7 +800,8 @@ func run() async -> Int32 {
         }
         let sung = inbox.singing
         let waited = Date().timeIntervalSince(arrived)
-        if tooFarBehind(waited, pace: pace.value) || (sung && waited > maxBehindSinging) {
+        let heldBack = heard.heldBack()
+        if tooFarBehind(waited, pace: pace.value) || (sung && waited > maxBehindSinging + heldBack) {
             // Behind live speech and not catching up: drop what is waiting, say so, start fresh
             // at the newest.
             let (more, ended) = inbox.drain()

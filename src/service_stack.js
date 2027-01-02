@@ -371,7 +371,7 @@ function startRenamingItemTitle(titleEl, item, onCommit) {
 // small "×" shouldn't be able to drop a section with no way back.
 // `offerDefault`: the items have a copy in Default, so the operator is asked whether it goes too
 // (unticked: only this playlist's copy is deleted). onConfirm gets { alsoDefault }.
-function confirmDeletePopover(anchor, message, onConfirm, { offerDefault = false, checkLabel = '' } = {}) {
+function confirmDeletePopover(anchor, message, onConfirm, { offerDefault = false, checkLabel = '', action = 'Delete' } = {}) {
   openPopover(anchor, (pop) => {
     pop.classList.add('svc-popover-wide');
     const msg = document.createElement('div');
@@ -398,7 +398,7 @@ function confirmDeletePopover(anchor, message, onConfirm, { offerDefault = false
     const deleteBtn = document.createElement('button');
     deleteBtn.className = 'modal-btn primary ts-danger-btn';
     deleteBtn.style.cssText = 'flex:1;justify-content:center;';
-    deleteBtn.textContent = 'Delete';
+    deleteBtn.textContent = action;
     deleteBtn.addEventListener('click', () => { const alsoDefault = !!(also && also.checked); closePopover(); onConfirm({ alsoDefault, checked: alsoDefault }); });
     row.appendChild(cancelBtn); row.appendChild(deleteBtn);
     pop.appendChild(row);
@@ -689,7 +689,7 @@ function slideCard(item, s, i) {
       const indices = selectedSlideIndices.size > 1 && selectedSlideIndices.has(i) ? [...selectedSlideIndices].sort((a, b) => a - b) : [i];
       sections[0].push({ label: indices.length > 1 ? `Timer (${indices.length} slides)` : 'Slide timer', beside: () => openTimerPopover(card, item, { indices }) });
     }
-    if (s.image) sections.push([{ label: 'Fit mode', submenu: fitModeMenuItems(item) }]);
+    if (s.image) sections.push([{ label: 'Fit to screen', submenu: fitModeMenuItems(item) }]);
     if (window.KairoLighting?.available()) sections.push([{ label: 'Lights', submenu: window.KairoLighting.menuItems(item, i) }]);
     if (window.KairoMidiOut?.available()) sections.push([{ label: 'MIDI', submenu: window.KairoMidiOut.menuItems(item, i) }]);
     // Real gap: a song's section label (Verse/Chorus/Bridge/etc) was only

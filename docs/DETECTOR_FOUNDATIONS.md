@@ -237,3 +237,47 @@ day, but no rule was written from them. Rules only; the meaning model was off. N
 
 Left alone: slips that correct themselves in 1–4 s (waiting would slow every citation), verses the preacher misspoke, and
 Jeremiah 33:22 ("in the verse twenty two to twenty one").
+
+## Verses said without their reference (2 Jan 2027)
+
+A 62-minute sermon played at normal speed put up nothing wrong, but eight verses quoted or retold without a reference never
+showed. Most had been found: meaning matches were hidden as a kind (right two times in three), however sure one was, and the
+screen asked for four words in a row exactly, so "cast not therefore away your confidence" missed Hebrews 10:35 at 0.9995.
+
+The cross-encoder can't part a quote from praise: "thank you Jesus" scores 0.99 for Colossians 1:3. The words can. A meaning
+match is judged by the heaviest run of the verse's telling words said in its order (`Engine::own_run`, `Weighed::quoted_alone`):
+
+- the verse's own words said, and no other verse's as much: the screen;
+- its own words said, another as close: Possible Matches, as are the famous lines in `named.rs` ("I am that I am");
+- neither: hidden, as before.
+
+On 18 other recorded sermons with meaning on, verses found stayed at 651 and sends not in the answer key went from 57 to 64 of
+about 1,170; most of the new ones were said and aren't listed. Two things were tried and left out: a lower cross-encoder bar for
+own words (right 42% of the time on sermons not used for tuning), and preferring the quoted verse to a slightly higher unquoted one
+(11 cases in all, about 60% right).
+
+## The screen stays steady (1 Jan 2027)
+
+Measured with `steadiness` (`cargo run --release -p kairo-eval --bin steadiness -- -v`, about 10 minutes): 37.2 hours of
+recorded services, with the operator sending, stepping or clearing every 40 seconds. It lists verses that came back within 30
+seconds, verses up for under 3 seconds, and presses undone by what was said before them.
+
+| | before | after |
+|---|---|---|
+| presses undone, of 3,337 | 35 | 0 |
+| verses that came back | 29 | 21 |
+| up for under 3 s | 61 | 49 |
+
+Each of the 70 left was read by hand: a preacher going through a passage quickly, or calling a verse again. The rules are in
+`settled.rs`, the tests in `tests/steady_screen.rs`:
+- what was said before the operator acted changes nothing after it;
+- two verses found at one moment change the screen once, and the clearly surer one keeps it;
+- a citation already taken doesn't take the screen back from the verse being read; called again in full, it goes up, earlier in
+  the chapter or not (it was only offered);
+- "verse 12 now to 14" and "seventeen to verse nineteen" open a passage on its first verse;
+- a citation counts from where it was said, not from when it went up (`Candidate::said_from`, `cited_where`). One whose book
+  was settled by later words, or that was corrected, used to count from the send, so the preacher's talk about it was lost
+  and the next verse called waited as one of a list (`tests/called_together.rs`).
+
+Scores without meaning, before and after: dev 245 and 245 of 276, held out 311 and 310 of 356, church services 202 and 202 of
+208 with 14 and 12 wrong. The verse lost on the held-out set had been up for 0 ms.

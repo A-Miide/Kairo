@@ -999,6 +999,8 @@
     put.forEach((l, i) => L.push({ ...l, pos: { x: head.pos.x, y: Math.max(40, head.pos.y - 130 - i * 60), w: head.pos.w, h: l.pos.h } }));
     return L;
   }
+  // A point's number is in the accent, or in the words' colour where the accent would sink into the background.
+  const numberColour = (kit) => (Math.min(contrast(kit.accent, kit.bg), contrast(kit.accent, kit.bg2)) >= 2 ? kit.accent : kit.text);
   function designed(gen, kit, style, footer, photo) {
     const layout = layoutOf(gen.layout);
     if (photo && (gen.kind === 'title' || gen.kind === 'closing')) return photoSlide(gen, kit, style, footer, photo);
@@ -1019,8 +1021,8 @@
     const refs = gen.refs || [];
     const lines = (gen.lines || []).filter(Boolean);
     if (layout === 'centred' && (gen.kind === 'point' || gen.kind === 'story')) {
-      if (gen.kind === 'point' && gen.n) L.push(textLayer('ss-number', 'Number', { x: (W - 740) / 2, y: 190, w: 740, h: 640 }, String(gen.n).padStart(2, '0'),
-        { ...display(kit, 520, kit.text, 'center', { lineHeight: 1.0 }), opacity: 7, decor: true }));
+      if (gen.kind === 'point' && gen.n) L.push(textLayer('ss-number', 'Number', { x: (W - 740) / 2, y: 60, w: 740, h: 170 }, String(gen.n),
+        display(kit, 170, numberColour(kit), 'center', { lineHeight: 1.0 })));
       if (gen.kind === 'story') L.push(ruleLayer(kit, (W - 96) / 2, 300, 96));
       if (gen.label) L.push(labelLayer(kit, gen.label, { x: M, y: gen.kind === 'story' ? 330 : 230, w: W - 2 * M, h: 48 }, 'center'));
       if (gen.kind === 'point') {
@@ -1041,9 +1043,9 @@
         { family: kit.body.family, size: 44, color: kit.text, opacity: 82, align: 'center' }));
       L.push(...chipLayers(kit, refs, 0, 830, 'center'));
     } else if (gen.kind === 'point') {
-      // The point at the left; its number, very large and quiet, balances the right.
-      if (gen.n) L.push(textLayer('ss-number', 'Number', { x: 1080, y: 250, w: 740, h: 580 }, String(gen.n).padStart(2, '0'),
-        { ...display(kit, 480, kit.text, 'right', { lineHeight: 1.0 }), opacity: 7, decor: true }));
+      // The point at the left; its number, large in the accent and whole, in a column of its own at the right.
+      if (gen.n) L.push(textLayer('ss-number', 'Number', { x: 1340, y: gen.n > 9 ? 390 : 260, w: W - M - 1340, h: gen.n > 9 ? 320 : 580 }, String(gen.n),
+        display(kit, gen.n > 9 ? 300 : 580, numberColour(kit), 'right', { lineHeight: 1.0 })));
       if (gen.label) L.push(labelLayer(kit, gen.label, { x: M, y: 230, w: 900, h: 48 }, 'left'));
       L.push(headline(kit, gen, { x: M, y: 300, w: 1180, h: 500 }, textOf(gen), 104, kit.text, 'left', 1.08));
       L.push(...chipLayers(kit, refs, M, 840, 'left'));
@@ -2006,6 +2008,11 @@
     // A design's own words where a heading goes ("Series") aren't put back over one taken away.
     return { ...block, gen, layers: gen.label || !block.gen.label ? layers : layers.filter(l => !HEADING.test(l.id)), text: serialize(gen), label: gen.label || (gen.lines || [])[0] || block.label };
   }
+  // A new slide in this one's design, to type in: none of its words, heading, number, or what was added to it by hand.
+  function emptyLike(block) {
+    const { kit, colors, style, footer, layout } = block.gen;
+    return makeBlock({ kind: 'point', label: '', lines: [], refs: [], ...(layout ? { layout } : {}), edited: true }, withColors(kitById(kit), colors), style, footer);
+  }
   const HEADING = /^ss-(?:label|label-pill|tag|tag-text)$/;
   // The slide as its design draws it from `gen`, with the photo it has.
   function drawn(block, gen) {
@@ -2103,7 +2110,7 @@
   }
 
   const api = { W, H, KITS, BACKGROUNDS, LAYOUTS, DESIGNS, backgroundLayers, kitById, withColors, kitWarnings, contrast, bookName, normaliseRef,
-    docxParagraphs, textParagraphs, labelParagraphs, outlineFrom, partsOf, readDocx, zipEntry, readText, readNotes, readParagraphs, notesTitle, build, newDeck, regenerate, setDeckLook, matchDeckLook, restyleSlides, commonChanges, offerChanges, applyCommon, withParts, withText, syncText, withEverything, serialize, parse, issues };
+    docxParagraphs, textParagraphs, labelParagraphs, outlineFrom, partsOf, readDocx, zipEntry, readText, readNotes, readParagraphs, notesTitle, build, newDeck, regenerate, setDeckLook, matchDeckLook, restyleSlides, commonChanges, offerChanges, applyCommon, withParts, emptyLike, withText, syncText, withEverything, serialize, parse, issues };
   if (typeof window !== 'undefined') window.KairoSermonSlides = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

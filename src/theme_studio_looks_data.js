@@ -1195,6 +1195,7 @@ DEFAULT_LOOKS.push(
     ] },
 );
 
+// No longer offered (RETIRED_THEME_IDS): a deck or screen already using it keeps it.
 // Numbered, a theme for points pasted from notes, and for scripture: the number, the heading and the words each have a place of
 // their own (numbered_slide.js). Four layouts, to mix through one deck (owner, 24 Dec 2026). `noNumber` and `noHeading` say how
 // far a layer moves into the room of a part the slide hasn't got; `beside` keeps it that far clear of the number.
@@ -1311,10 +1312,11 @@ window.KAIRO_MONITOR_SAMPLES = MONITOR_SAMPLES;
 
 function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
 
-// Built-in themes no longer offered (owner, 19 Dec 2026). They stay in Kairo so a deck or screen already using one keeps
+// Built-in themes no longer offered (owner, 19 Dec 2026; Numbered, 1 Jan 2027). They stay in Kairo so a deck or screen already using one keeps
 // its look; the theme lists leave them out (theme_studio_state.js, buildThemeTree in service_look_paint.js). One a church
 // renamed, restyled or gave its own picture is theirs, and stays listed.
-const RETIRED_THEME_IDS = new Set(['dox-harbour', 'dox-ridge', 'dox-chapel', 'dox-clear', 'warm-title-dark', 'warm-title-light', 'warm-split']);
+const RETIRED_THEME_IDS = new Set(['dox-harbour', 'dox-ridge', 'dox-chapel', 'dox-clear', 'warm-title-dark', 'warm-title-light', 'warm-split',
+  'numbered-olive', 'numbered-tall', 'numbered-cut', 'numbered-card']);
 function isRetiredTheme(look) {
   if (!RETIRED_THEME_IDS.has(look.id)) return false;
   const shipped = DEFAULT_LOOKS.find(d => d.id === look.id);

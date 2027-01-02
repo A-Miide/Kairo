@@ -96,6 +96,9 @@ async fn config(app: &Shared) -> Option<Config> {
     })
 }
 
+/// A guide track that failed is tried again after this long.
+const RETRY_AFTER: Duration = Duration::from_secs(30);
+
 struct Running {
     device: String,
     channel: usize,
@@ -151,8 +154,10 @@ fn start(app: &Shared, c: &Config) -> Running {
                     s.state = "error";
                     s.detail = e;
                 });
-                // Wait to be stopped: the settings loop starts it again only when they change.
-                while !s2.load(Ordering::SeqCst) {
+                // A while, then it ends and the settings loop starts it again: an input plugged in late, or a busy one freed, is
+                // found with nothing for the operator to press.
+                let failed = Instant::now();
+                while !s2.load(Ordering::SeqCst) && failed.elapsed() < RETRY_AFTER {
                     std::thread::sleep(Duration::from_millis(200));
                 }
             }
@@ -188,8 +193,10 @@ fn listen(app: &Shared, device: &str, channel: usize, timing: &Mutex<TimingSetti
         s.state = "starting";
         s.detail = "Starting the speech engine".into();
     });
-    let (mut child, mut from) = engine(app, stop)?;
+    // The input first: a missing one is known at once, with no model loaded for nothing at each try.
     let mut input = crate::native_audio::open_channel(device, channel).map_err(|e| format!("The guide's input didn't open: {e}"))?;
+    let (mut child, mut from) = engine(app, stop)?;
+    while input.rx.try_recv().is_ok() {} // what came while the model loaded is past
     let name = input.name.clone();
     let on = if channel == 0 { "all channels".to_string() } else { format!("channel {channel}") };
     set_status(app, |s| {

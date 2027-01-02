@@ -30,6 +30,8 @@ const CHAPTER_PENDING_TEXT_MAX_WORDS: usize = 50;
 /// few words after the citation.
 const VERSE_ONE_OPENING_WORDS: usize = 3;
 const VERSE_ONE_LOOKAHEAD: usize = 12;
+/// "Psalm 119 verse one" waits this long after it for "…hundred and five" or "oh five".
+const VERSE_ONE_GROWS_MS: u64 = 1_500;
 /// A named chapter's verse quoted: this many words said in a row hold at least QUOTE_IN_ORDER of
 /// the verse's words in its order ("then the earth shall yield" for "Then shall the earth yield her
 /// increase", Psalm 67:6), among them words this rare.
@@ -290,6 +292,8 @@ pub(crate) struct RestatedDecided {
 
 #[derive(Default)]
 pub(crate) struct CitationState {
+    /// Psalm 119:1 called at the end of what was said: the wait's id, where the words after it begin, and when.
+    verse_one: Option<(u32, u64, u64)>,
     restated: Option<Restated>,
     decided: Vec<RestatedDecided>,
     seq: u32,
@@ -655,8 +659,8 @@ impl Engine {
         // nineteen verse one" | "oh five" flashed 119:1 before 119:105; detector audit, 19 Nov 2026).
         let may_grow = tail == "one" && refs.iter().any(|r| r.c.book.name() == "Psalms" && r.c.chapter == 119 && matches!(r.c.verses, Verses::One(1)));
         if !refs.is_empty() && may_grow {
-            // Waits: the next segment's join finishes it. Handled meanwhile, so neither its numbers alone (a chapter
-            // only Psalms has) nor "verse one" in the chapter being read send 119:1.
+            if is_final { self.wait_for_longer_number(now) }
+            // Handled meanwhile, so neither its numbers alone nor "verse one" in the chapter being read send 119:1.
             return true;
         }
         if !refs.is_empty() && is_final && DANGLING.contains(&tail.as_str()) && !another_verse_begins(text, &refs) {
@@ -1168,7 +1172,7 @@ impl Engine {
         // "Timothy three sixteen" | "second Timothy": the book said in full settles it.
         let named = book_mentions(&since, self.k.books, self.cfg.lang);
         if let [v] = u.verses.iter().copied().filter(|&v| named.contains(&self.r(v).book)).collect::<Vec<_>>()[..] {
-            self.send_settled_book(v, now);
+            self.send_settled_book(v, u.words_from, now);
             return;
         }
         let quote = tokens(&since).into_iter().take(BARE_FIT_WORDS).collect::<Vec<_>>().join(" ");
@@ -1182,11 +1186,11 @@ impl Engine {
             .map(|i| words[i].iter().filter(|w| heard.contains(*w) && words.iter().enumerate().all(|(j, o)| j == i || !o.contains(*w))).count())
             .collect();
         let Some(i) = (0..own_heard.len()).find(|&i| own_heard[i] >= 2 && own_heard.iter().enumerate().all(|(j, &n)| j == i || n == 0)) else { return };
-        self.send_settled_book(u.verses[i], now);
+        self.send_settled_book(u.verses[i], u.words_from, now);
     }
 
     /// The one book of an unsure citation (try_unsure_book): its verse goes up.
-    fn send_settled_book(&mut self, v: VerseId, now: u64) {
+    fn send_settled_book(&mut self, v: VerseId, words_from: u64, now: u64) {
         self.cites.unsure_book = None;
         // Already up by the quote itself.
         if self.screen.up_verse() == Some(v) {
@@ -1197,7 +1201,7 @@ impl Engine {
         self.set_soft_range(v, now);
         self.note_cited(r.book, Some(r.chapter), Some(r.verse), true, now);
         self.reading.update(r.book, Some(r.chapter as u32), now);
-        self.decide(Candidate::new(vec![v], Method::Direct, 1.0, Target::Screen), now);
+        self.decide(Candidate::new(vec![v], Method::Direct, 1.0, Target::Screen).said_from(words_from), now);
     }
 
     pub(crate) fn try_book_verse(&mut self, now: u64) {
@@ -1214,7 +1218,7 @@ impl Engine {
         self.set_soft_range(v, now);
         self.note_cited(r.book, Some(r.chapter), Some(r.verse), true, now);
         self.reading.update(r.book, Some(r.chapter as u32), now);
-        self.decide(Candidate::new(vec![v], Method::Direct, 1.0, Target::Screen), now);
+        self.decide(Candidate::new(vec![v], Method::Direct, 1.0, Target::Screen).said_from(b.words_from), now);
     }
 
     /// Puts up the verses at a bare citation's numbers in `book`.
@@ -1235,7 +1239,7 @@ impl Engine {
         }
         self.note_cited(book, Some(b.chapter), Some(b.from), true, now);
         self.reading.update(book, Some(b.chapter as u32), now);
-        Some(Candidate::new(verses, Method::Direct, 1.0, Target::Screen))
+        Some(Candidate::new(verses, Method::Direct, 1.0, Target::Screen).said_from(b.words_from))
     }
 
     /// Numbers said without a book still waiting: tried again on every word said since them, up to the quote's
@@ -1261,11 +1265,6 @@ impl Engine {
             }
             if let Some(cited) = self.bare_fit(&quote, now) {
                 self.decide(cited, now);
-                // Cited back where the numbers were said, not now: a verse cited after the preacher spoke about
-                // this one isn't "called with" it (called.rs).
-                if let Some((v, at, _)) = self.screen.last_citation.filter(|(_, at, _)| *at == now) {
-                    self.screen.last_citation = Some((v, at, b.words_from));
-                }
             }
         }
     }
@@ -1937,6 +1936,32 @@ impl Engine {
         if self.cites.restated.as_ref().is_some_and(|r| r.id == p.id) {
             self.cites.restated = None;
         }
+    }
+
+    /// Psalm 119:1 was the last thing said: the words after it have a moment to make it a longer number (the next segment's
+    /// join finishes that).
+    fn wait_for_longer_number(&mut self, now: u64) {
+        let id = self.next_request_id();
+        self.cites.verse_one = Some((id, self.t.words.live_from(), now));
+        self.effect(Effect::WakeAt { id: TimerId::VerseOneSaid(id), at_ms: now + VERSE_ONE_GROWS_MS });
+    }
+
+    /// Psalm 119:1 was called and waited for a longer number. None came: it goes up. It never did, and a pause after the
+    /// call is how the psalm is opened (1 Jan 2027).
+    pub(crate) fn on_verse_one_said(&mut self, id: u32, now: u64) {
+        let Some((_, end, at)) = self.cites.verse_one.take_if(|v| v.0 == id) else { return };
+        let after = tokens(&self.t.words.text(end..self.t.words.end()));
+        let grew = after.first().is_some_and(|w| is_number_word(w) || matches!(w.as_str(), "hundred" | "oh" | "o" | "zero" | "and" | "to" | "through"));
+        if grew || self.screen.last_citation_at > at || self.screen.operator_at.is_some_and(|t| t >= at) {
+            return;
+        }
+        let Some(v) = Book::from_name("Psalms").and_then(|b| self.k.id(VerseRef::new(b, 119, 1))) else { return };
+        let to = self.r(v);
+        self.chapter_pending = None;
+        self.note_cited(to.book, Some(to.chapter), Some(1), true, now);
+        self.reading.update(to.book, Some(u32::from(to.chapter)), now);
+        self.set_soft_range(v, now);
+        self.decide(Candidate::new(vec![v], Method::Direct, 1.0, Target::Screen), now);
     }
 
     /// The hold for a chapter said twice is over.

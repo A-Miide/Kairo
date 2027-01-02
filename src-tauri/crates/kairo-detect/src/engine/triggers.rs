@@ -60,6 +60,8 @@ const ON_SCREEN_CONTEXT_MS: u64 = 600_000;
 
 static NEXT: LazyLock<regex::Regex> = LazyLock::new(|| re(r"\b(next verse|following verse|verse after (that|this|it))\b"));
 static BACK: LazyLock<regex::Regex> = LazyLock::new(|| re(r"\b(previous verse|verse before|preceding verse)\b"));
+/// "We've looked at this verse before", "the verse before us": the verse up, not the one before it (Baucham, 1 Jan 2027).
+static VERSE_UP_ITSELF: LazyLock<regex::Regex> = LazyLock::new(|| re(r"\b(?:(?:this|that|same|a|any|another|bible) verse before|verse before (?:us|you|me|them|him|her))\b"));
 /// A verse spoken of, not called: "this is similar to the previous verse" (church PC, 6 Dec 2026).
 static COMPARED_WITH: LazyLock<regex::Regex> = LazyLock::new(|| re(r"\b(similar to|same as|just like|much like|compared (?:to|with))\W+(?:(?:the|that|this)\W+)?(previous verse|verse before|preceding verse|next verse|following verse|verse after)\b"));
 /// A preacher taking back the number just said: "Romans 8:28, sorry, verse 31".
@@ -95,8 +97,19 @@ impl Engine {
         }
         let tail: Vec<&str> = text.split_whitespace().collect();
         let tail = localize(&tail[tail.len().saturating_sub(8)..].join(" "), self.cfg.lang).to_lowercase();
-        let back = BACK.is_match(&tail);
-        if !back && !NEXT.is_match(&tail) {
+        // The last one called: "the previous verse … now the next verse" is the next.
+        let itself = VERSE_UP_ITSELF.find_iter(&tail).last().map(|m| m.end());
+        let back_call = BACK.find_iter(&tail).last().filter(|m| itself.is_none_or(|end| m.end() > end || m.start() > end));
+        let next_call = NEXT.find_iter(&tail).last();
+        let (back, call) = match (back_call, next_call) {
+            (Some(b), Some(n)) if n.start() > b.start() => (false, n),
+            (Some(b), _) => (true, b),
+            (None, Some(n)) => (false, n),
+            (None, None) => return,
+        };
+        // Heard again in a longer piece of the same speech: acted on already, or let go (a stretch of 30 words is settled 12 s
+        // after the call in it, and 8:10 went on to 8:11 by itself; 17 of 51 runs, 1 Jan 2027).
+        if !self.new_call(&tail, call.start(), is_final, now) {
             return;
         }
         // The comparing words may have come in the stretch of speech before this one.
@@ -179,7 +192,13 @@ impl Engine {
         let just_cited = self.screen.last_detected.is_some_and(|(v, at, m)| v == base && matches!(m, Method::Direct | Method::ContextCitation) && now.saturating_sub(at) < CITED_RANGE_END_MS);
         // Only "to 20" said on its own: "…and then it goes to twelve" still reads on to verse 12.
         let to_alone = before == Some("to") && words[..at - 1].iter().all(|w| filler(w));
-        if to_alone && just_cited && step > 0 {
+        // …and "verse 12 now to 14": the passage called, its first verse with it.
+        let called = (before == Some("to"))
+            .then(|| (0..at - 1).rev().find(|&i| !filler(&words[i])))
+            .flatten()
+            .and_then(|i| consume_number(&words.iter().map(String::as_str).collect::<Vec<_>>(), i, None).filter(|n| n.consumed == 1 && n.value == self.r(base).verse as i64))
+            .is_some();
+        if (to_alone && just_cited || called) && step > 0 {
             let first = self.r(base).verse as i64;
             let verses: Vec<VerseId> = (first..=num.value).filter_map(|n| self.verse_in_chapter(base, n)).collect();
             if verses.len() > 1 {
@@ -314,7 +333,10 @@ impl Engine {
         // 2026-10-30: "Psalm twenty two will read twenty seven and twenty eight", one sentence, went
         // up only when the reading was matched). Then, as before, a later sentence's own bare numbers.
         let next = (now.saturating_sub(p.at) <= NEXT_NUMBER_WITHIN_MS).then(|| self.next_numbers_after_chapter(&since, &p)).flatten();
-        let later = since.split_inclusive(['.', '?', '!']).skip(1).filter(|s| s.trim_end().ends_with(['.', '?', '!']));
+        // A sentence naming another book has that book's numbers, its chapter misheard or not: "Romans ten … Deuteronomy
+        // that one verse six is a fear not." put up Romans 10:6 (live, 2 Jan 2027).
+        let others = |s: &str| crate::reference::book_mentions(s, self.k.books, self.cfg.lang).iter().any(|&b| b != p.book);
+        let later = since.split_inclusive(['.', '?', '!']).skip(1).filter(|s| s.trim_end().ends_with(['.', '?', '!']) && !others(s));
         for part in next.into_iter().chain(later.filter_map(|s| self.k.partials(self.cfg.lang).resolve(s, active, true))) {
             if part.citation.book != p.book || part.citation.chapter != p.chapter as u32 {
                 continue;

@@ -490,7 +490,7 @@ fetchServerSettings().then((saved) => {
 
 // The Fit Mode menu of a file. Repeat (the whole of it on each screen of a canvas) is offered while there is a canvas.
 function mediaFitMenu(item) {
-  const modes = [['contain', 'Contain'], ['cover', 'Cover'], ['fill', 'Stretch']];
+  const modes = [['contain', 'Show all of it'], ['cover', 'Fill the screen'], ['fill', 'Stretch']];
   if ((settings.screenCanvases || []).some(c => c && c.spans !== false)) modes.push(['repeat', 'Repeat on each screen']);
   const kept = mediaFitPrefs.get(item.url), now = modes.some(([v]) => v === kept) ? kept : 'contain';
   return modes.map(([v, label]) => ({ label, selected: now === v, onClick: () => sendMediaItem(item, v) }));

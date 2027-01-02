@@ -57,7 +57,8 @@ let tsDrag = null;   // { layer, mode:'move'|'resize', dir, startX, startY, star
 // only ever non-null while tsDrag is set.
 let tsSnapGuides = { x: null, y: null };
 
-const TS_SNAP_TOLERANCE = 14; // design px — same feel as the old center-only snap
+// How near an edge catches, in design px: the same few pixels on screen at any zoom.
+function tsSnapReach() { return 5 * TS_DESIGN_W / Math.max(1, tsStageEl()?.clientWidth || 690); }
 
 // The ONE set of align icons, shared by transformControls' single-layer
 // "align to canvas" row and the multi-select Align panel (renderProps) —
@@ -91,18 +92,18 @@ const TS_BREAKPOINT_FRACTIONS = [0, 0.25, 0.5, 0.75, 1];
 // every other visible layer's near/center/far edge — so a box can also line
 // up with a sibling (e.g. the reference sitting flush under the verse), not
 // just the canvas itself.
-function tsSnapTargetsX(excludeId) {
+function tsSnapTargetsX(moving) {
   const targets = [...TS_BREAKPOINT_FRACTIONS.map(f => f * TS_DESIGN_W), ...tsGuideSnapTargets('vertical')];
   (activeLook?.layers || []).forEach(l => {
-    if (l.id === excludeId || !l.pos || l.visible === false) return;
+    if (moving.includes(l) || !l.pos || l.visible === false) return;
     targets.push(l.pos.x, l.pos.x + l.pos.w, l.pos.x + l.pos.w / 2);
   });
   return targets;
 }
-function tsSnapTargetsY(excludeId) {
+function tsSnapTargetsY(moving) {
   const targets = [...TS_BREAKPOINT_FRACTIONS.map(f => f * TS_DESIGN_H), ...tsGuideSnapTargets('horizontal')];
   (activeLook?.layers || []).forEach(l => {
-    if (l.id === excludeId || !l.pos || l.visible === false) return;
+    if (moving.includes(l) || !l.pos || l.visible === false) return;
     const h = l.pos.h > 0 ? l.pos.h : tsEffectiveH(l, l.pos);
     targets.push(l.pos.y, l.pos.y + h, l.pos.y + h / 2);
   });
@@ -134,76 +135,67 @@ function tsBestSnap(candidates, targets, tol) {
   return best;
 }
 
-function tsBeginDrag(e, layer, mode, dir) {
+// Where a layer that follows another is drawn now, in design px: null for one that stands by itself.
+function tsFollowY(layer) {
+  const el = layer.follows && layer.pos && tsStageEl()?.querySelector(`[data-layer-id="${CSS.escape(layer.id)}"]`);
+  const top = el ? parseFloat(el.style.top) : NaN;
+  return Number.isFinite(top) ? Math.round(top / 100 * TS_DESIGN_H) : null;
+}
+// A layer's box as it is drawn, height included, without changing the layer.
+function tsBoxNow(layer) {
+  const pos = { ...measurePos(layer), ...tsDrawnBox(layer) }, y = tsFollowY(layer);
+  if (y != null) pos.y = y;
+  return pos;
+}
+function tsHeightNow(layer, pos) {
+  // A turned layer's own height, not that of the box round it on screen.
+  const el = pos.h > 0 || !layer.rotation ? null : tsStageEl()?.querySelector(`[data-layer-id="${CSS.escape(layer.id)}"]`);
+  return el?.offsetHeight ? Math.round(el.offsetHeight / tsStageEl().offsetHeight * TS_DESIGN_H) : tsEffectiveH(layer, pos);
+}
+
+// How narrow a box of words can go: its longest word, in design px. Narrower, the word would stick out of it on the screens.
+function tsLongestWord(layer) {
+  const el = layer.type === 'text' && !layer.scroll?.enabled && tsStageEl().querySelector(`[data-layer-id="${CSS.escape(layer.id)}"]`);
+  if (!el) return undefined;
+  const probe = el.cloneNode(true);
+  probe.querySelectorAll('.ts-handle').forEach(h => h.remove());
+  Object.assign(probe.style, { width: 'min-content', visibility: 'hidden', transform: 'none', animation: 'none' });
+  el.after(probe);
+  const w = probe.scrollWidth;
+  probe.remove();
+  return Math.ceil(w / tsStageEl().clientWidth * TS_DESIGN_W) + 4;
+}
+
+// Every drag on the canvas goes through here: move, resize, rotate, and a selection's own corner. Pressing only picks the
+// layer; nothing about it changes until the pointer has really moved (tsArmDrag), and letting go is one step to undo.
+//   Corner  scales: a picture, a shape, or words with their box. While the words are being typed it sizes the box round them.
+//   Shift  move: keeps to one line. Corner: frees the proportions (for words: the box alone). Rotate: 15° steps.
+//   Alt    move: drags a copy. Resize: from the centre.
+//   ⌘/Ctrl move and resize: no snapping. Corner while typing: the words scale with the box.
+//   Escape puts it back.
+function tsBeginDrag(e, layer, mode, dir, onClick = null) {
   if (e.button !== 0) return;
   e.preventDefault(); e.stopPropagation();
   // Covers resize handles, which call this directly (bypassing
   // tsDecorateLayerEl's own mousedown) — grabbing a DIFFERENT layer's
   // handle while one is being edited must still commit that edit first.
-  tsCommitActiveEdit(layer.id);
-  // Option/Alt+drag duplicates first, then drags the copy — same gesture
-  // as in other design tools. Duplicates the WHOLE current
-  // selection when dragging a layer that's already part of one, otherwise
-  // just this one layer. The clone starts stacked exactly on top of its
-  // original (same position/layout-preset either way — deepClone copies
-  // `pos` too, or its absence) and this same drag gesture continues on
-  // it, so the very next mousemove pulls it away from the original.
-  if (e.altKey && mode === 'move') {
-    const toDuplicate = (multiSelectedLayerIds.size && multiSelectedLayerIds.has(layer.id))
-      ? tsSelectedLayers() : [layer];
-    const clones = toDuplicate.map((l, i) => {
-      const clone = deepClone(l);
-      clone.id = `layer-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`;
-      return clone;
-    });
-    activeLook.layers.push(...clones);
-    layer = clones[toDuplicate.indexOf(layer)];
-    multiSelectedLayerIds = clones.length > 1 ? new Set(clones.map(c => c.id)) : new Set();
-    activeLayer = layer;
-    renderLayersList();
-    renderProps();
-    renderPreview();
-    tsSave();
-  }
-  // renderPreview() tears down and rebuilds every layer's DOM element from
-  // scratch — only actually needed here when the SELECTION changes (a
-  // freshly-selected layer has no resize handles in the DOM yet). Calling
-  // it unconditionally on every mousedown, including a second click on a
-  // layer that's already selected, was destroying that exact element mid-
-  // gesture — which silently broke double-click-to-edit (beginInlineTextEdit/
-  // wireDoubleClickSend): the SECOND click's mousedown fired first, wiped
-  // out the div the first click's listener lived on, and replaced it with a
-  // brand-new element whose own double-click timer had never seen a first
-  // click at all, so the two clicks could never be recognized as a pair.
+  // A box's handle taken while its words are being typed: the typing goes on after.
+  const typing = mode === 'resize' && tsActiveEdit?.layerId === layer.id ? tsPauseTyping() : null;
+  tsCommitActiveEdit(null);
+  // Drawn again only when the SELECTION changes: a second press on the same layer must find the same element, or a
+  // double-click could never be told from two clicks.
   if (activeLayer !== layer) { activeLayer = layer; renderLayersList(); renderProps(); renderPreview(); }
   const stage = tsStageEl();
   if (!stage) return;
-  // Moving or resizing a layer that follows another places it yourself: it keeps the spot it's showing
-  // at, and stops following. Only once the pointer really drags (tsDragMove), never on a click that
-  // just selects it: selecting must not move anything.
-  let followY = null;
-  if (layer.follows) {
-    const el = stage.querySelector(`[data-layer-id="${CSS.escape(layer.id)}"]`);
-    const top = el ? parseFloat(el.style.top) : NaN;
-    if (layer.pos && Number.isFinite(top)) followY = Math.round(top / 100 * TS_DESIGN_H);
-  }
-  const pos = ensurePos(layer);
-  // Moving (not resizing — group-resize isn't supported) a layer that's
-  // part of the current multi-selection drags every OTHER selected layer
-  // along with it, by the same delta. Each one's own starting position is
-  // captured up front (ensurePos forces free-canvas positioning for any
-  // that were still on a layout preset) so the whole group tracks the
-  // cursor together regardless of where each one started from.
-  const group = mode === 'move'
-    ? tsSelectedLayers().filter(l => l !== layer).map(l => ({ layer: l, start: { ...ensurePos(l), ...tsDrawnBox(l) } }))
-    : [];
+  const start = tsBoxNow(layer), h = tsHeightNow(layer, start);
+  const group = mode === 'move' ? tsSelectedLayers().filter(l => l !== layer).map(l => ({ layer: l, start: tsBoxNow(l) })) : [];
   tsDrag = {
-    layer, mode, dir: dir || 'se', followY,
-    startX: e.clientX, startY: e.clientY,
-    start: { ...pos, ...tsDrawnBox(layer), ...(followY != null ? { y: followY } : {}) },
-    stageRect: stage.getBoundingClientRect(),
-    group,
-    // A corner scales a text layer's type with its box (see tsDragMove).
+    layer, mode, dir: dir || 'se', start, h, group, typing, onClick,
+    minW: mode === 'resize' ? tsLongestWord(layer) : undefined,
+    copy: mode === 'move' && e.altKey,
+    // What snaps while moving is the outside of everything that moves.
+    box: KairoBoxDrag.around([{ ...start, h }, ...group.map(g => ({ ...g.start, h: tsHeightNow(g.layer, g.start) }))]),
+    startX: e.clientX, startY: e.clientY, stageRect: stage.getBoundingClientRect(),
     startFont: layer.font ? { size: layer.font.size, letterSpacing: layer.font.letterSpacing || 0 } : null,
   };
   if (mode === 'rotate') {
@@ -214,12 +206,10 @@ function tsBeginDrag(e, layer, mode, dir) {
     tsDrag.cy = r.top + r.height / 2;
     tsDrag.startAngle = Math.atan2(e.clientY - tsDrag.cy, e.clientX - tsDrag.cx) * 180 / Math.PI;
     tsDrag.startRot = layer.rotation || 0;
-    tsDrag.armed = true;
     // The rotate cursor for the whole turn, wherever the pointer goes.
     document.documentElement.classList.add('ts-rotating');
   }
-  document.addEventListener('mousemove', tsDragMove);
-  document.addEventListener('mouseup', tsDragEnd);
+  tsListenToDrag(true);
 }
 
 function tsBeginGroupScale(e, dir) {
@@ -228,203 +218,166 @@ function tsBeginGroupScale(e, dir) {
   const layers = tsSelectedLayers();
   const stage = tsStageEl();
   if (layers.length < 2 || !stage) return;
-  const bounds = tsGroupBounds(layers);
   tsDrag = {
-    mode: 'group-scale', dir, layer: layers[0],
+    mode: 'group-scale', dir, layer: layers[0], group: layers.slice(1).map(l => ({ layer: l, start: tsBoxNow(l) })), start: tsBoxNow(layers[0]),
     startX: e.clientX, startY: e.clientY, stageRect: stage.getBoundingClientRect(),
-    bounds, items: layers.map(l => ({ layer: l, pos: { ...l.pos }, font: l.font ? { ...l.font } : null })),
+    bounds: tsGroupBounds(layers, { measureOnly: true }), items: layers.map(l => ({ layer: l, pos: tsBoxNow(l), font: l.font ? { ...l.font } : null })),
   };
-  document.addEventListener('mousemove', tsDragMove);
-  document.addEventListener('mouseup', tsDragEnd);
+  tsListenToDrag(true);
+}
+
+function tsListenToDrag(on) {
+  const set = on ? 'addEventListener' : 'removeEventListener';
+  document[set]('mousemove', tsDragMove);
+  document[set]('mouseup', tsDragEnd);
+  document[set]('keydown', tsDragKey, true);
+  document[set]('keyup', tsDragKey, true);
+}
+
+// A key during a drag belongs to the drag: Escape puts everything back, and Shift, Alt or ⌘ takes effect at once.
+function tsDragKey(e) {
+  if (!tsDrag) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (e.key === 'Escape' && e.type === 'keydown') { tsPutBack(); return; }
+  const at = tsDrag.at;
+  if (at && ['Shift', 'Alt', 'Meta', 'Control'].includes(e.key)) tsDragTo({ clientX: at.x, clientY: at.y, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey });
+}
+
+// The pointer has really moved: from here the layers change. What they were is kept for Escape.
+function tsArmDrag() {
+  tsSettleEdits();   // so this drag is a step of its own to undo
+  tsDrag.armed = true;
+  tsLastLayerClickId = null;   // a drag and then another press is no double-click
+  if (tsDrag.copy) {
+    const all = [{ layer: tsDrag.layer, start: tsDrag.start }, ...tsDrag.group].sort((a, b) => activeLook.layers.indexOf(a.layer) - activeLook.layers.indexOf(b.layer));
+    const first = tsDrag.layer;
+    const copies = all.map(({ layer, start }, i) => ({ of: layer, start, layer: Object.assign(deepClone(layer), { id: `layer-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}` }) }));
+    activeLook.layers.push(...copies.map(c => c.layer));
+    tsDrag.copies = copies.map(c => c.layer);
+    copies.forEach(c => tsCopiedFrom.set(c.layer.id, c.of.id));
+    tsDrag.layer = copies.find(c => c.of === first).layer;
+    tsDrag.group = copies.filter(c => c.of !== first);
+    multiSelectedLayerIds = new Set(copies.length > 1 ? tsDrag.copies.map(l => l.id) : []);
+    activeLayer = tsDrag.layer;
+    renderLayersList();
+  }
+  const moving = [{ layer: tsDrag.layer, start: tsDrag.start }, ...tsDrag.group];
+  tsDrag.was = moving.map(({ layer: l }) => ({ layer: l, kept: deepClone({ pos: l.pos, font: l.font, follows: l.follows, rotation: l.rotation }) }));
+  tsDrag.moving = moving.map(m => m.layer);
+  // A layer still on a preset, or following another, is placed by hand from now on: it starts from where it shows.
+  moving.forEach(({ layer: l, start }) => {
+    if (!l.pos) l.pos = { ...start };
+    if (l.follows && !tsDrag.moving.some(o => o.id === l.follows) && tsDrag.mode !== 'rotate') { l.pos.y = start.y; delete l.follows; }
+  });
+  renderProps();
+}
+function tsPutBack() {
+  const d = tsDrag;
+  tsCancelDrag();
+  if (!d.armed) return;
+  d.was.forEach(({ layer, kept }) => Object.entries(kept).forEach(([k, v]) => { if (v === undefined) delete layer[k]; else layer[k] = v; }));
+  if (d.copies) {
+    activeLook.layers = activeLook.layers.filter(l => !d.copies.includes(l));
+    activeLayer = null; multiSelectedLayerIds = new Set();
+  }
+  renderLayersList(); renderProps(); renderPreview();
+  d.typing?.();
 }
 
 function tsDragMove(e) {
   if (!tsDrag) return;
-  // Every mousedown on a draggable layer starts a drag session, even the
-  // second click of a double-click — real hands never hold the exact same
-  // pixel between two clicks, so that sub-pixel jitter was being applied
-  // as an actual position change (a visible flicker/shift) right as
-  // beginInlineTextEdit was about to take over. A small dead zone (screen
-  // px, before any TS_DESIGN_W/H scaling) means a click — or a double-
-  // click — never nudges the layer; a real drag still starts the instant
-  // it crosses this, same threshold every design tool uses to tell "click"
-  // from "drag" apart.
+  if (!e.buttons) { tsDragEnd(); return; }   // let go outside the window
+  tsDragTo(e);
+}
+function tsDragTo(e) {
+  tsDrag.at = { x: e.clientX, y: e.clientY };
+  // A small dead zone, so a click or a double-click never nudges the layer.
   if (!tsDrag.armed) {
     if (Math.hypot(e.clientX - tsDrag.startX, e.clientY - tsDrag.startY) < 3) return;
-    tsDrag.armed = true;
-    if (tsDrag.followY != null) {
-      tsDrag.layer.pos.y = tsDrag.followY;
-      delete tsDrag.layer.follows;
-      tsDrag.followY = null;
-      renderProps();
-    }
+    tsArmDrag();
   }
-  const { layer, mode, start, stageRect } = tsDrag;
-  const dx = (e.clientX - tsDrag.startX) / stageRect.width  * TS_DESIGN_W;
-  const dy = (e.clientY - tsDrag.startY) / stageRect.height * TS_DESIGN_H;
-  if (mode === 'group-scale') {
-    // A multi-selection's own corner: everything in it scales together from
-    // the opposite corner — positions, sizes and type sizes — like dragging
-    // the corner of a group in other design tools.
-    const { bounds: b, dir: d, items } = tsDrag;
-    const sx = d.includes('e') ? 1 : -1, sy = d.includes('s') ? 1 : -1;
-    const diag = Math.hypot(b.w, b.h) || 1;
-    const scale = Math.max(0.1, 1 + ((sx * dx * b.w + sy * dy * b.h) / diag) / diag);
-    const ax = sx > 0 ? b.x : b.x + b.w, ay = sy > 0 ? b.y : b.y + b.h;
-    items.forEach(({ layer: l, pos: p0, font: f0 }) => {
-      l.pos.x = Math.round(ax + (p0.x - ax) * scale);
-      l.pos.y = Math.round(ay + (p0.y - ay) * scale);
-      l.pos.w = Math.max(4, Math.round(p0.w * scale));
-      if (p0.h > 0) l.pos.h = Math.max(4, Math.round(p0.h * scale));
-      if (l.font && f0) {
-        l.font.size = Math.max(6, Math.round(f0.size * scale));
-        l.font.letterSpacing = +((f0.letterSpacing || 0) * scale).toFixed(2);
-      }
-    });
-    tsDrag.scale = scale;
-    tsSnapGuides = { x: null, y: null };
-    tsScheduleDragRender(layer);
-    return;
+  const dx = (e.clientX - tsDrag.startX) / tsDrag.stageRect.width  * TS_DESIGN_W;
+  const dy = (e.clientY - tsDrag.startY) / tsDrag.stageRect.height * TS_DESIGN_H;
+  tsSnapGuides = { x: null, y: null };
+  ({ move: tsDragLayers, resize: tsDragHandle, rotate: tsDragTurn, 'group-scale': tsDragGroupCorner })[tsDrag.mode](e, dx, dy);
+  // Drawn once a frame, however fast the pointer goes: the canvas is rebuilt each time, which cannot keep up with every event.
+  tsScheduleDragRender(tsDrag.layer);
+}
+
+function tsDragGroupCorner(e, dx, dy) {
+  // A multi-selection's own corner: everything in it scales together from
+  // the opposite corner — positions, sizes and type sizes.
+  const { bounds: b, dir: d, items } = tsDrag;
+  const sx = d.includes('e') ? 1 : -1, sy = d.includes('s') ? 1 : -1;
+  const diag = Math.hypot(b.w, b.h) || 1;
+  const scale = Math.max(0.1, 1 + ((sx * dx * b.w + sy * dy * b.h) / diag) / diag);
+  const ax = sx > 0 ? b.x : b.x + b.w, ay = sy > 0 ? b.y : b.y + b.h;
+  items.forEach(({ layer: l, pos: p0, font: f0 }) => {
+    l.pos.x = Math.round(ax + (p0.x - ax) * scale);
+    l.pos.y = Math.round(ay + (p0.y - ay) * scale);
+    l.pos.w = Math.max(4, Math.round(p0.w * scale));
+    if (p0.h > 0) l.pos.h = Math.max(4, Math.round(p0.h * scale));
+    if (l.font && f0) {
+      l.font.size = Math.max(6, Math.round(f0.size * scale));
+      l.font.letterSpacing = +((f0.letterSpacing || 0) * scale).toFixed(2);
+    }
+  });
+  tsDrag.scale = scale;
+}
+
+function tsDragLayers(e, dx, dy) {
+  const { box } = tsDrag;
+  if (e.shiftKey) ({ dx, dy } = KairoBoxDrag.straight(dx, dy));
+  if (!e.metaKey && !e.ctrlKey) {
+    // Either edge or the middle catches, whichever is nearest to something.
+    const edges = (at, size) => [0, size / 2, size].map(o => ({ edge: at + o, offset: -o }));
+    const x = e.shiftKey && !dx ? null : tsBestSnap(edges(box.x + dx, box.w), tsSnapTargetsX(tsDrag.moving), tsSnapReach());
+    const y = e.shiftKey && !dy ? null : tsBestSnap(edges(box.y + dy, box.h), tsSnapTargetsY(tsDrag.moving), tsSnapReach());
+    if (x) { dx = x.snap + x.offset - box.x; tsSnapGuides.x = x.snap; }
+    if (y) { dy = y.snap + y.offset - box.y; tsSnapGuides.y = y.snap; }
   }
-  const xTargets = tsSnapTargetsX(layer.id);
-  const yTargets = tsSnapTargetsY(layer.id);
-  let snappedX = null, snappedY = null;
+  [{ layer: tsDrag.layer, start: tsDrag.start }, ...tsDrag.group].forEach(({ layer: l, start }) => {
+    l.pos.x = Math.round(start.x + dx);
+    l.pos.y = Math.round(start.y + dy);
+  });
+}
 
-  if (mode === 'move') {
-    let nx = Math.round(start.x + dx);
-    let ny = Math.round(start.y + dy);
-    const eh = tsEffectiveH(layer, layer.pos);
+function tsDragTurn(e) {
+  // Round the centre, like any design tool: the angle follows the pointer;
+  // Shift steps in 15°, and it settles onto 0/45/90… when within 3°.
+  const a = Math.atan2(e.clientY - tsDrag.cy, e.clientX - tsDrag.cx) * 180 / Math.PI;
+  let r = tsDrag.startRot + (a - tsDrag.startAngle);
+  if (e.shiftKey) r = Math.round(r / 15) * 15;
+  else { const near = Math.round(r / 45) * 45; if (Math.abs(r - near) < 3) r = near; }
+  r = ((((r + 180) % 360) + 360) % 360) - 180;
+  tsDrag.layer.rotation = Math.round(r);
+}
 
-    // Left edge, center, and right edge are all candidate snap points while
-    // moving — whichever is closest to a target wins ("smart
-    // guides"), not just the box's center like the old behavior.
-    const xBest = tsBestSnap([
-      { edge: nx, offset: 0 },
-      { edge: nx + start.w / 2, offset: -start.w / 2 },
-      { edge: nx + start.w, offset: -start.w },
-    ], xTargets, TS_SNAP_TOLERANCE);
-    if (xBest) { nx = Math.round(xBest.snap + xBest.offset); snappedX = xBest.snap; }
-
-    const yBest = tsBestSnap([
-      { edge: ny, offset: 0 },
-      { edge: ny + eh / 2, offset: -eh / 2 },
-      { edge: ny + eh, offset: -eh },
-    ], yTargets, TS_SNAP_TOLERANCE);
-    if (yBest) { ny = Math.round(yBest.snap + yBest.offset); snappedY = yBest.snap; }
-
-    layer.pos.x = nx; layer.pos.y = ny;
-
-    // Carry the rest of the multi-selection along by the SAME final delta
-    // (post-snap, so the whole group still snaps together as one unit
-    // rather than each member re-snapping independently against the
-    // others' new positions).
-    if (tsDrag.group.length) {
-      const appliedDx = nx - start.x;
-      const appliedDy = ny - start.y;
-      tsDrag.group.forEach(({ layer: gl, start: gs }) => {
-        gl.pos.x = Math.round(gs.x + appliedDx);
-        gl.pos.y = Math.round(gs.y + appliedDy);
-      });
-    }
-  } else if (mode === 'rotate') {
-    // Round the centre, like any design tool: the angle follows the pointer;
-    // Shift steps in 15°, and it settles onto 0/45/90… when within 3°.
-    const a = Math.atan2(e.clientY - tsDrag.cy, e.clientX - tsDrag.cx) * 180 / Math.PI;
-    let r = tsDrag.startRot + (a - tsDrag.startAngle);
-    if (e.shiftKey) r = Math.round(r / 15) * 15;
-    else { const near = Math.round(r / 45) * 45; if (Math.abs(r - near) < 3) r = near; }
-    r = ((((r + 180) % 360) + 360) % 360) - 180;
-    layer.rotation = Math.round(r);
-  } else {
-    // Resize from whichever handle was grabbed, the way an artboard
-    // does it: the point opposite the handle stays put; a corner scales a
-    // picture or shape with its proportions kept; a text box's corner or side
-    // only sizes the box (⌘ on a corner scales the type too). A side handle stretches one
-    // dimension (a text box just gets wider or narrower and re-wraps). Shift
-    // frees a corner; Alt/Option resizes from the centre. A rotated layer
-    // resizes along its own sides: the pointer's movement is measured in the
-    // layer's axes, and the anchor is held in place in the canvas's.
-    const d = tsDrag.dir;
-    const MIN_W = 40, MIN_H = 24;
-    const baseH = start.h > 0 ? start.h : tsEffectiveH(layer, start);
-    const sx = d.includes('e') ? 1 : d.includes('w') ? -1 : 0;
-    const sy = d.includes('s') ? 1 : d.includes('n') ? -1 : 0;
-    const rot = (layer.rotation || 0) * Math.PI / 180;
-    const cos = Math.cos(rot), sin = Math.sin(rot);
-    const lx = dx * cos + dy * sin;
-    const ly = -dx * sin + dy * cos;
-    const k = e.altKey ? 2 : 1;
-    // A text box's corner sizes the box; the type keeps its size (⌘ or Ctrl scales both together).
-    const corner = sx !== 0 && sy !== 0;
-    const scalesType = layer.type === 'text' && corner && (e.metaKey || e.ctrlKey);
-    const proportional = corner && (layer.type === 'text' ? scalesType : !e.shiftKey);
-    let nw = sx ? start.w + sx * lx * k : start.w;
-    let nh = sy ? baseH + sy * ly * k : baseH;
-    if (proportional) {
-      // How far the corner moved along the box's own diagonal.
-      const diag = Math.hypot(start.w, baseH) || 1;
-      const along = (sx * lx * start.w + sy * ly * baseH) / diag;
-      const scale = Math.max(MIN_W / start.w, 1 + (along * k) / diag);
-      const aspect = layer.type === 'image' && layer.naturalW && layer.naturalH && layer.fit !== 'fill' ? layer.naturalW / layer.naturalH : start.w / baseH;
-      nw = start.w * scale;
-      nh = nw / aspect;
-    }
-    nw = Math.max(MIN_W, nw);
-    nh = Math.max(MIN_H, nh);
-
-    // The anchor (opposite point, or the centre with Alt) stays where it was.
-    const c0x = start.x + start.w / 2, c0y = start.y + baseH / 2;
-    const ax0 = e.altKey ? 0 : -sx * start.w / 2, ay0 = e.altKey ? 0 : -sy * baseH / 2;
-    const ax1 = e.altKey ? 0 : -sx * nw / 2, ay1 = e.altKey ? 0 : -sy * nh / 2;
-    const wx = c0x + ax0 * cos - ay0 * sin, wy = c0y + ax0 * sin + ay0 * cos;
-    let nx = wx - (ax1 * cos - ay1 * sin) - nw / 2;
-    let ny = wy - (ax1 * sin + ay1 * cos) - nh / 2;
-
-    // Snap the dragged edge(s) onto guides — for a straight, free stretch
-    // only (snapping one edge of a proportional scale would bend it).
-    if (!rot && !proportional && !e.altKey) {
-      if (sx > 0) {
-        const snap = tsClosestSnap(nx + nw, xTargets, TS_SNAP_TOLERANCE);
-        if (snap != null) { nw = snap - nx; snappedX = snap; }
-      } else if (sx < 0) {
-        const right = start.x + start.w;
-        const snap = tsClosestSnap(nx, xTargets, TS_SNAP_TOLERANCE);
-        if (snap != null) { nx = snap; nw = right - snap; snappedX = snap; }
-      }
-      if (sy > 0) {
-        const snap = tsClosestSnap(ny + nh, yTargets, TS_SNAP_TOLERANCE);
-        if (snap != null) { nh = snap - ny; snappedY = snap; }
-      } else if (sy < 0) {
-        const bottom = start.y + baseH;
-        const snap = tsClosestSnap(ny, yTargets, TS_SNAP_TOLERANCE);
-        if (snap != null) { ny = snap; nh = bottom - snap; snappedY = snap; }
-      }
-    }
-
-    if (scalesType && tsDrag.startFont) {
-      const scale = nw / start.w;
-      layer.font.size = Math.max(6, Math.round(tsDrag.startFont.size * scale));
-      layer.font.letterSpacing = +(tsDrag.startFont.letterSpacing * scale).toFixed(2);
-    }
-    layer.pos.x = Math.round(nx);
-    layer.pos.y = Math.round(ny);
-    layer.pos.w = Math.round(nw);
-    // An auto-height text box stays auto unless it's stretched vertically.
-    layer.pos.h = start.h > 0 || (sy && !(layer.type === 'text' ? sx : proportional)) ? Math.round(nh) : 0;
+function tsDragHandle(e, dx, dy) {
+  // A side moves that side only, and words wrap again inside it.
+  const { layer, dir, start, h } = tsDrag, text = layer.type === 'text', corner = dir.length === 2, free = e.metaKey || e.ctrlKey;
+  const scalesType = text && corner && (tsDrag.typing ? free : !e.shiftKey), keeps = corner && (text ? scalesType : !e.shiftKey);
+  const aspect = !keeps ? 0 : layer.type === 'image' && layer.naturalW && layer.naturalH && layer.fit !== 'fill' ? layer.naturalW / layer.naturalH : start.w / h;
+  const box = KairoBoxDrag.resize({ ...start, h }, dir, dx, dy, { rotation: layer.rotation || 0, centre: e.altKey, aspect, minW: scalesType ? undefined : tsDrag.minW });
+  // The side being dragged catches on guides, for a straight stretch only (one side of a kept proportion would bend it).
+  if (!layer.rotation && !keeps && !e.altKey && !free) {
+    const catchSide = (at, size, before, after, targets) => {
+      if (!before && !after) return null;
+      const snap = tsClosestSnap(before ? box[at] : box[at] + box[size], targets(tsDrag.moving), tsSnapReach());
+      if (snap == null) return null;
+      if (before) { box[size] += box[at] - snap; box[at] = snap; } else box[size] = snap - box[at];
+      return snap;
+    };
+    tsSnapGuides = { x: catchSide('x', 'w', dir.includes('w'), dir.includes('e'), tsSnapTargetsX), y: catchSide('y', 'h', dir.includes('n'), dir.includes('s'), tsSnapTargetsY) };
   }
-  tsSnapGuides = { x: snappedX, y: snappedY };
-  // The position/size math above runs synchronously on every mousemove (it
-  // has to — each event's numbers depend on that exact cursor position),
-  // but the render it feeds was ALSO running synchronously on every one of
-  // those events — a full teardown-and-rebuild of every layer's DOM node
-  // and every listener on it, dozens of times a second during a fast drag.
-  // That's the "wonky corner controls" feeling: the browser can't keep a
-  // full canvas rebuild pinned to every mousemove, so the handle visibly
-  // lags and stutters behind the actual cursor. Coalescing to one render
-  // per animation frame (still picks up whichever mousemove was most
-  // recent when the frame paints) fixes the visual lag without touching
-  // the drag math itself.
-  tsScheduleDragRender(layer);
+  if (text && tsDrag.startFont) {
+    const scale = scalesType ? box.w / start.w : 1;
+    layer.font.size = scale === 1 ? tsDrag.startFont.size : Math.max(6, Math.floor(tsDrag.startFont.size * scale));   // never a hair too big for its box
+    layer.font.letterSpacing = +(tsDrag.startFont.letterSpacing * scale).toFixed(2);
+  }
+  // A box as tall as its words stays so until its height is dragged, or while the words grow with it.
+  const auto = text && !(start.h > 0) && (scalesType || dir === 'e' || dir === 'w');
+  Object.assign(layer.pos, { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: auto ? 0 : Math.round(box.h) });
 }
 
 let tsDragRenderQueued = false;
@@ -440,31 +393,15 @@ function tsScheduleDragRender(layer) {
 }
 
 function tsDragEnd() {
-  document.removeEventListener('mousemove', tsDragMove);
-  document.removeEventListener('mouseup', tsDragEnd);
-  document.documentElement.classList.remove('ts-rotating');
-  if (tsDrag) {
-    tsDrag = null;
-    tsSnapGuides = { x: null, y: null };
-    renderProps();
-    renderPreview();
-    // A move/resize drag never called scheduleThemeAutosave() in THEME mode
-    // (only item mode did) — every other kind of edit (color, font, a
-    // slider) checkpoints itself via up()/tsSave(), but the mutation a drag
-    // makes happens entirely inside tsDragMove, with nothing calling tsSave()
-    // once the gesture ends. Real, reported consequence: "sometimes when I
-    // resize something, undo doesn't work" — the resize itself was never
-    // pushed to themeUndoStack, so undo had nothing to revert TO; it only
-    // *seemed* to work intermittently when some LATER, properly-checkpointed
-    // edit's snapshot happened to capture the state right after an untracked
-    // resize, and undoing THAT edit coincidentally looked like it also
-    // undid something, while the resize itself silently stuck around. Was
-    // previously deliberately left alone here as "out of scope" for an
-    // earlier, narrower plan — the owner's own report supersedes that.
-    // tsSave() already routes correctly by mode (item vs theme), matching
-    // every other mutation's own call site.
-    tsSave();
-  }
+  const armed = !!tsDrag?.armed, { typing, onClick } = tsDrag || {};
+  tsCancelDrag();
+  tsSnapGuides = { x: null, y: null };
+  if (!armed) { typing?.(); onClick?.(); return; }   // a click: nothing was changed, so there is nothing to save
+  renderProps();
+  renderPreview();
+  tsSave();
+  tsSettleEdits();
+  typing?.();
 }
 
 // Live-update the Position/Dimension inputs during a drag without a full
@@ -504,13 +441,14 @@ function tsDecorateLayerEl(div, layer, draggable) {
     // field's own blur event can't be trusted to fire on its own once this
     // handler's own e.preventDefault() runs below.
     tsCommitActiveEdit(layer.id);
-    // Shift/Cmd/Ctrl+click toggles this layer into the multi-selection
-    // instead of replacing it — the standard modifier across every design
-    // tool. Never starts a drag by
-    // itself; a plain click-and-drag right after is a separate gesture.
+    // Shift/Cmd/Ctrl+click adds this layer to the selection, or takes it out. Dragged instead, what is selected moves, with
+    // Shift keeping it straight: a layer already selected is only taken out if the pointer never moves.
     if (e.shiftKey || e.metaKey || e.ctrlKey) {
       e.preventDefault(); e.stopPropagation();
-      tsToggleMultiSelect(layer);
+      const picked = multiSelectedLayerIds.size ? multiSelectedLayerIds.has(layer.id) : activeLayer === layer;
+      if (!picked) tsToggleMultiSelect(layer);
+      if (draggable) tsBeginDrag(e, layer, 'move', null, picked ? () => tsToggleMultiSelect(layer) : null);
+      else if (picked) tsToggleMultiSelect(layer);
       return;
     }
     // A plain click on a layer not already part of the current selection
@@ -562,7 +500,7 @@ function tsAddHandles(div, layer, draggable) {
   // rotate handle specifically (2026-09-30: the first version of this
   // ring was only a few px wide with no way to feel where it was, so
   // landing in it reliably enough to notice it working was pure luck).
-  const CORNER_RESIZE_R = 7; // px — the visible dot's own radius
+  const CORNER_RESIZE_R = 9; // px — the dot and a little round it
   const cornerDist = (h, e) => {
     const r = h.getBoundingClientRect();
     return Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
@@ -570,6 +508,7 @@ function tsAddHandles(div, layer, draggable) {
   ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].forEach(dir => {
     const h = document.createElement('div');
     h.className = `ts-handle ts-handle-${dir}`;
+    if (layer.rotation) h.style.cursor = KairoBoxDrag.cursor(dir, layer.rotation);
     const isCorner = dir.length === 2;
     if (isCorner) {
       h.addEventListener('mousemove', (e) => {
@@ -637,11 +576,12 @@ function tsToggleMultiSelect(layer) {
 // and the Align toolbar. multiSelectedLayerIds is the complete selection
 // whenever 2+ are selected; otherwise it's just activeLayer alone.
 function tsSelectedLayers() {
-  // Locked layers are never moved, nudged, resized or aligned.
+  // Locked layers are never moved, nudged, resized or aligned, nor is the canvas itself.
+  const canvas = baseBgLayer();
   if (multiSelectedLayerIds.size) {
-    return (activeLook.layers || []).filter(l => multiSelectedLayerIds.has(l.id) && !l.locked);
+    return (activeLook.layers || []).filter(l => multiSelectedLayerIds.has(l.id) && !l.locked && l !== canvas);
   }
-  return activeLayer && !activeLayer.locked ? [activeLayer] : [];
+  return activeLayer && !activeLayer.locked && activeLayer !== canvas ? [activeLayer] : [];
 }
 // Lock or unlock layers (the Layers row's padlock, its menu, ⇧⌘L).
 function setLayersLocked(layers, locked) {
@@ -742,8 +682,7 @@ function tsHandleLayerDblClick(e, div, layer, onDouble = beginInlineTextEdit) {
 }
 
 function tsCancelDrag() {
-  document.removeEventListener('mousemove', tsDragMove);
-  document.removeEventListener('mouseup', tsDragEnd);
+  tsListenToDrag(false);
   document.documentElement.classList.remove('ts-rotating');
   tsDrag = null;
 }
@@ -774,6 +713,27 @@ function tsCaretSpotAt(div, x, y) {
   }
   return best;
 }
+// The words in a box as they were typed. A theme that shows capitals only draws them so; read as drawn they would be kept so.
+function tsTypedWords(div) {
+  const drawn = div.style.textTransform;
+  div.style.textTransform = 'none';
+  const words = div.innerText.replace(/\r/g, '').replace(/\n+$/, '');
+  div.style.textTransform = drawn;
+  return words;
+}
+// Ends the typing for a moment, its words kept, so the canvas can be drawn again. Call what it returns to go on typing where
+// the caret was.
+function tsPauseTyping() {
+  const edit = tsActiveEdit;
+  if (!edit) return () => {};
+  const spot = tsHeldWords.spot(edit.div);
+  edit.commit();
+  return () => {
+    const layer = activeLook?.layers.find(l => l.id === edit.layerId);
+    const div = layer && tsStageEl()?.querySelector(`[data-layer-id="${CSS.escape(edit.layerId)}"]`);
+    if (div) beginInlineTextEdit(div, layer, spot && { range: tsHeldWords.rangeIn(div, spot) });
+  };
+}
 function beginInlineTextEdit(div, layer, at = null) {
   // A 'verse' layer in item mode is that specific slide's real lyric/text
   // line (backed by commitSlideText — see the wireDoubleClickSend call
@@ -799,8 +759,13 @@ function beginInlineTextEdit(div, layer, at = null) {
   };
   div.addEventListener('paste', onPaste);
   div.addEventListener('input', checkOverspill);
-  // An empty slide shows a placeholder, which is not words to type into.
-  if (isVerseSlide && (part || !original)) div.textContent = original;
+  // A box of its own words grows with them, downwards; it never cuts them or lets them out.
+  const grows = layer.binding === 'custom' && layer.pos?.h > 0 && !layer.scroll?.enabled;
+  if (grows) Object.assign(div.style, { minHeight: div.style.height, height: 'auto' });
+  div.addEventListener('input', tsPaintBleed);   // the frame keeps to the words
+  // Empty words show a placeholder, which is not words to type into.
+  if ((isVerseSlide && part) || !original) div.textContent = original;
+  const before = tsTypedWords(div);
   div.focus();
   // Caret at the end, not a select-all — highlighting the whole line on
   // entry looked wrong (a jagged per-wrapped-line block, not a clean box)
@@ -828,7 +793,11 @@ function beginInlineTextEdit(div, layer, at = null) {
     div.removeEventListener('paste', onPaste);
     div.contentEditable = 'false';
     div.classList.remove('ts-el-editing');
-    if (isVerseSlide) {
+    const tallNow = Math.round(div.offsetHeight / tsStageEl().clientHeight * TS_DESIGN_H);
+    const words = tsTypedWords(div), fresh = tsFreshTextId === layer.id;
+    if (words === before && !fresh) {
+      renderPreview();   // looked at, not changed: nothing to save
+    } else if (isVerseSlide) {
       // A slide's own text is legitimately multi-line (2+ lines per slide
       // is normal — see the "Lines per slide" delimiter), so line breaks
       // are kept, not collapsed. Writes back through the exact same
@@ -838,26 +807,32 @@ function beginInlineTextEdit(div, layer, at = null) {
       const slide = slides[tsItemCtx.slideIndex];
       if (slide) {
         settleItemEdits();
-        window.KairoService?.commitSlideText?.(tsItemCtx.item, tsItemCtx.slideIndex, slide, part ? KairoNumbered.withPart(slide.text || '', part, div.innerText) : div.innerText);
+        window.KairoService?.commitSlideText?.(tsItemCtx.item, tsItemCtx.slideIndex, slide, part ? KairoNumbered.withPart(slide.text || '', part, words) : words);
         recordItemChange();
       }
       window.KairoService?.refreshThumbnails?.();
       renderPreview();
     } else {
       // Line breaks are meant: every output keeps them.
-      layer.customText = div.innerText.replace(/\r\n/g, '\n').trim();
-      up();
-      // A text box made and left as it was comes away again; one typed in is
-      // named after its words — both as in image editors.
-      const untyped = !layer.customText || layer.customText === TS_TEXT_PLACEHOLDER;
-      if (tsFreshTextId === layer.id && !(toPanel && untyped)) {
+      const typed = words.trim(), untyped = !typed || typed === TS_TEXT_PLACEHOLDER;
+      if (fresh && untyped && !toPanel) {
+        // A text box made and left as it was comes away again. It was never saved, so there is nothing to undo.
         tsFreshTextId = null;
-        if (untyped) { deleteLayer(layer); return; }
-        const words = layer.customText.replace(/\s+/g, ' '), nameField = document.querySelector('#ts-props-col input[placeholder="Layer name"]');
-        layer.name = words.length > 28 ? words.slice(0, 27).trimEnd() + '…' : words;
-        if (nameField) nameField.value = layer.name;   // the panel being used isn't drawn again
-        renderLayersList();
+        activeLook.layers = activeLook.layers.filter(l => l !== layer);
+        if (activeLayer === layer) activeLayer = null;
+        renderLayersList(); renderPreview(); renderProps();
+        return;
       }
+      if (grows && tallNow > layer.pos.h + 2) layer.pos.h = tallNow;   // a pixel over is the screen's rounding, not more words
+      layer.customText = typed;
+      // One typed in is named after its words, as in image editors.
+      if (fresh && !untyped) {
+        tsFreshTextId = null;
+        const name = typed.replace(/\s+/g, ' '), nameField = document.querySelector('#ts-props-col input[placeholder="Layer name"]');
+        layer.name = name.length > 28 ? name.slice(0, 27).trimEnd() + '…' : name;
+        if (nameField) nameField.value = layer.name;   // the panel being used isn't drawn again
+      }
+      up();
     }
     if (!toPanel) renderProps();
   };
@@ -865,7 +840,7 @@ function beginInlineTextEdit(div, layer, at = null) {
   // (tsDecorateLayerEl, tsBeginDrag) can force this to commit first — see
   // tsCommitActiveEdit and the comment on tsActiveEdit's declaration for
   // why the blur event below can't be relied on alone.
-  tsActiveEdit = { layerId: layer.id, commit };
+  tsActiveEdit = { layerId: layer.id, commit, div };
   div.addEventListener('blur', commit, { once: true });
   div.addEventListener('keydown', (e) => {
     // Escape/Enter here must never reach the DOCUMENT-level handlers that
@@ -878,15 +853,11 @@ function beginInlineTextEdit(div, layer, at = null) {
     // there's any chance to see it did.
     // Escape finishes and keeps the words; Undo takes them back.
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); commit(); return; }
-    if (isVerseSlide) {
-      // Matches the Flow view's own contentEditable convention exactly
-      // (renderFlowView/commitSlideText): plain Enter is a new line on
-      // THIS slide, not a commit — there's no single-line assumption for
-      // real lyric text.
-      return;
-    }
-    // Shift+Enter is a new line in the box; Enter alone finishes.
-    if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); document.execCommand('insertLineBreak'); }
-    else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); div.blur(); }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); e.stopPropagation(); window.getSelection().selectAllChildren(div); return; }   // the words, never the layers
+    // Return is a new line in every box; ⌘ or Ctrl with it, or the number pad's Enter, finishes.
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.metaKey || e.ctrlKey || e.code === 'NumpadEnter') commit();
+    else document.execCommand('insertLineBreak');
   });
 }

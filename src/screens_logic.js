@@ -237,6 +237,23 @@
     });
   }
 
+  // A picture on an LED wall's pieces, by its Fit: what to take from it (sx, sy, sw, sh) and where it goes in the feed (x, y, w, h),
+  // all 0 to 1. `shape`: the picture's width over height; `plan`: panelPlan; W, H: the feed. Cover fills the wall, contain shows all
+  // of it across the wall, fill stretches it, and repeat shows the whole of it on each piece.
+  function wallCuts(fit, shape, plan, W, H) {
+    const inside = (a) => (shape > a ? { w: 1, h: a / shape } : { w: shape / a, h: 1 });
+    const cover = (a) => (shape > a ? { w: shape / a, h: 1 } : { w: 1, h: a / shape });
+    const full = { x: 0, y: 0, w: 1, h: 1 }, wall = Number(plan.aspect) > 0 ? Number(plan.aspect) : W / H;
+    return plan.panels.map(({ out: o, part }) => {
+      const p = fit === 'repeat' ? full : part, a = fit === 'repeat' ? (o.w * W) / (o.h * H) : wall;
+      const r = fit === 'fill' ? { w: 1, h: 1 } : fit === 'cover' ? cover(a) : inside(a);
+      const rx = (1 - r.w) / 2, ry = (1 - r.h) / 2;
+      const x = Math.max(p.x, rx), y = Math.max(p.y, ry), w = Math.min(p.x + p.w, rx + r.w) - x, h = Math.min(p.y + p.h, ry + r.h) - y;
+      if (!(w > 1e-6 && h > 1e-6)) return null;
+      return { sx: (x - rx) / r.w, sy: (y - ry) / r.h, sw: w / r.w, sh: h / r.h, x: o.x + ((x - p.x) / p.w) * o.w, y: o.y + ((y - p.y) / p.h) * o.h, w: (w / p.w) * o.w, h: (h / p.h) * o.h };
+    }).filter(Boolean);
+  }
+
   // What one output is sent for its panels: each panel's place in the feed and its piece of the picture, the shape of
   // the area they cover on the stage (width over height, for fitting the video), and where the words go.
   function panelPlan(panels, words, W, H) {
@@ -271,9 +288,11 @@
         media: cleanMedia(e.media), // this screen's own video or picture, whatever is sent elsewhere
         panels: cleanPanels(e.panels),
         wordsPanel: null,
+        mediaAcross: false,   // sent videos and pictures play across every piece, not only the one with the words
       };
       const ps = out[id].panels;
       out[id].wordsPanel = ps.some(p => p.id === e.wordsPanel) ? e.wordsPanel : null;
+      out[id].mediaAcross = ps.length > 0 && e.mediaAcross === true;
       if (ps.length) out[id].kind = 'wall';   // only an LED wall is split into pieces
     });
     return out;
@@ -357,14 +376,15 @@
     return out;
   }
   // The screens that show one picture, words and all: { screenId: { canvas, lead, members } }. The lead (the leftmost) gives
-  // the theme. A screen with a background of its own, or drawn in panels, stands on its own.
+  // the theme. A screen with a background of its own, or drawn in panels, stands on its own; so does the last one left, whose
+  // words would otherwise run off onto a screen that isn't showing them.
   function acrossMap(settings, ids) {
     const s = obj(settings), setup = cleanSetup(s.screenSetup), canvases = cleanCanvases(s.screenCanvases);
     const out = {};
     Object.entries(canvasMembers(s, ids)).forEach(([cid, list]) => {
       const canvas = canvases.find(c => c.id === cid);
       const members = list.filter(id => !setup[id].media && !(setup[id].panels || []).length);
-      if (canvas.shares) members.forEach(id => { out[id] = { canvas, lead: members[0], members }; });
+      if (canvas.shares && members.length > 1) members.forEach(id => { out[id] = { canvas, lead: members[0], members }; });
     });
     return out;
   }
@@ -432,9 +452,10 @@
   // over the theme itself (`onTheme`), it always holds.
   const LAYOUT = ['box', 'place', 'align'];
   const hasLayout = (w) => LAYOUT.some(k => w && w[k] !== undefined);
+  // A mood that is up says which screens have none all the same (`bare`): left out of it, or it only sets the lights.
   function hasBackground(settings, ids) {
-    const s = obj(settings), setup = cleanSetup(s.screenSetup), canvases = cleanCanvases(s.screenCanvases);
-    return !!s.moodUp || ids.some((id) => { const sc = setup[id] || {}, c = mediaCanvas(canvases, sc); return !!(sc.media || (c && c.media)); });
+    const s = obj(settings), up = s.moodUp, bare = (up && up.bare) || [], setup = cleanSetup(s.screenSetup), canvases = cleanCanvases(s.screenCanvases);
+    return ids.some((id) => { const sc = setup[id] || {}, c = mediaCanvas(canvases, sc); return !!(sc.media || (c && c.media) || (up && !bare.includes(id))); });
   }
   function wordsHere(words, over) {
     if (!words) return null;
@@ -787,7 +808,7 @@
   // The patch for settings when a screen's new fields change; everything else is left alone.
   function withSetup(settings, id, change) {
     const cur = cleanSetup(obj(settings).screenSetup);
-    const own = cur[id] || { kind: null, shape: cleanShape(null), plan: null, stage: null, canvas: null, media: null, panels: [], wordsPanel: null };
+    const own = cur[id] || { kind: null, shape: cleanShape(null), plan: null, stage: null, canvas: null, media: null, panels: [], wordsPanel: null, mediaAcross: false };
     cur[id] = cleanSetup({ [id]: Object.assign({}, own, change) })[id];
     return cur;
   }
@@ -851,7 +872,7 @@
   }
 
   // The stage as placed by hand: every item where it was put, the whole drawn as large as the box allows (W by H, `pad`
-  // spare round it). Items not placed yet stand in rows under the others. Null while nothing is placed (then
+  // spare round it). Items not placed yet stand in rows under the others, to the same scale as them. Null while nothing is placed (then
   // stageLayout arranges them). items: [{ id, w, h (pixels), stage }] -> { places: [{ id, x, y, w, h }], k, ox, oy },
   // where a place is ox + units * k.
   function stagePlaces(items, W, H, pad) {
@@ -861,9 +882,10 @@
     list.forEach(i => { const st = cleanStage(i.stage); if (st) boxes.push({ id: i.id, x: st.x, y: st.y, w: st.w, h: stageHeight(st, i) }); });
     const left = Math.min(...boxes.map(b => b.x)), right = Math.max(...boxes.map(b => b.x + b.w)), gap = 0.05;
     let x = left, y = Math.max(...boxes.map(b => b.y + b.h)) + gap * 2, low = y;   // room for the names over them
+    const scales = list.filter(i => i.id !== 'photo' && cleanStage(i.stage)).map(i => cleanStage(i.stage).w / i.w).sort((a, b) => a - b), scale = scales[scales.length >> 1];
     list.forEach(i => {
       if (cleanStage(i.stage)) return;
-      const w = 0.3, h = w * i.h / i.w;
+      const w = scale ? i.w * scale : 0.3, h = w * i.h / i.w;
       if (x > left && x + w > right + 1e-9) { x = left; y = low + gap * 2; }
       boxes.push({ id: i.id, x, y, w, h });
       x += w + gap; low = Math.max(low, y + h);
@@ -875,6 +897,34 @@
     if (!(k > 0)) return null;
     const ox = (W - bw * k) / 2 - minX * k, oy = (H - bh * k) / 2 - minY * k;
     return { k, ox, oy, places: boxes.map(b => ({ id: b.id, x: ox + b.x * k, y: oy + b.y * k, w: b.w * k, h: b.h * k })) };
+  }
+  // Where every screen stands on the black floor of Room, Moods and Stage setup: as placed by hand, else in rows. W, H: the part
+  // of the floor in view. A room too full to fit at a readable size gets a taller floor, which scrolls. `photo`: the stage photo
+  // { w, h } they were placed on, or null. -> { places (the photo's id is 'photo'), fit: { k, ox, oy } or null, height }.
+  const FLOOR = { side: 40, top: 12, foot: 40, gap: 48, least: 240 };   // foot: room for the name and the line under a screen
+  function floorPlan(items, W, H, photo) {
+    const list = Array.isArray(items) ? items : [], all = photo ? list.concat([{ id: 'photo', w: photo.w, h: photo.h, stage: { x: 0, y: 0, w: 1 } }]) : list;
+    const at = (height) => {
+      const w = W - FLOOR.side * 2, h = height - FLOOR.top - FLOOR.foot, fit = stagePlaces(all, w, h, 0);
+      const places = (fit ? fit.places : stageLayout(list, w, h, FLOOR.gap)).map(p => Object.assign({}, p, { x: p.x + FLOOR.side, y: p.y + FLOOR.top }));
+      return { places, fit: fit && { k: fit.k, ox: fit.ox + FLOOR.side, oy: fit.oy + FLOOR.top }, height, widest: Math.max(0, ...places.filter(p => p.id !== 'photo').map(p => p.w)) };
+    };
+    let best = at(H);
+    for (let h = H * 1.1; list.length && H > 0 && best.widest < FLOOR.least && h < H * 12; h *= 1.1) { const next = at(h); if (next.widest > best.widest * 1.01) best = next; }
+    return { places: best.places, fit: best.fit, height: Math.round(best.height) };
+  }
+  // The box a screen takes on that floor: its own, its part of a canvas, or the one round its LED pieces. `whole`: the canvas itself.
+  function floorSpot(plan, items, id, whole) {
+    const boxes = (items || []).map(i => {
+      const p = plan.places.find(x => x.id === i.id);
+      if (!p) return null;
+      if (i.screen) return i.screen.id === id ? p : null;
+      const sc = (i.members || []).find(x => x.id === id), part = sc && !whole ? sc.canvas.part : { x: 0, y: 0, w: 1, h: 1 };
+      return sc ? { x: p.x + part.x * p.w, y: p.y + part.y * p.h, w: part.w * p.w, h: part.h * p.h } : null;
+    }).filter(Boolean);
+    if (!boxes.length) return null;
+    const x = Math.min(...boxes.map(b => b.x)), y = Math.min(...boxes.map(b => b.y));
+    return { x, y, w: Math.max(...boxes.map(b => b.x + b.w)) - x, h: Math.max(...boxes.map(b => b.y + b.h)) - y };
   }
   // How much of a screen's caption fits under it without running into the next one: 2 the name and the line under it, 1 the
   // name, 0 neither (a narrow piece). places: [{ id, x, y, w, h }] in pixels -> { id: 0 | 1 | 2 }.
@@ -1029,6 +1079,12 @@
   const SMALLEST = 34;   // of 1080: a designed slide's small lines get no smaller in a text area
   // A line broken mid-sentence was broken for the slide's width.
   const joined = (text) => String(text).replace(/[ \t]*\n[ \t]*(?=\p{Ll})/gu, ' ');
+  // How tall a text box is: one as tall as its words keeps no height of its own, so its lines are counted.
+  function textTall(l) {
+    if (l.pos.h > 0) return l.pos.h;
+    const f = l.font || {}, size = f.size || 60, across = Math.max(1, Math.floor(l.pos.w / (size * 0.5)));
+    return String(l.customText || '').split('\n').reduce((n, t) => n + Math.max(1, Math.ceil(t.length / across)), 0) * size * (f.lineHeight || 1.2);
+  }
   function groupInto(layers, area, W, H) {
     const there = layers.filter(l => l && l.visible !== false && l.pos);
     if (layers.some(l => l && l.visible !== false && (l.type === 'text' || l.type === 'pp') && l.binding === 'verse')) return null;
@@ -1070,7 +1126,7 @@
       return out;
     }
     // The words fill the area; the trimmings keep their place around them (church, 25 Dec 2026: counted in, they made the words tiny).
-    const words = own.filter(l => !isTrim(l)), all = (words.length ? words : own).concat(behind).map(l => l.pos);
+    const words = own.filter(l => !isTrim(l)), all = (words.length ? words : own).concat(behind).map(l => Object.assign({}, l.pos, { h: textTall(l) }));
     const x = Math.min(...all.map(p => p.x)), y = Math.min(...all.map(p => p.y));
     const w = Math.max(...all.map(p => p.x + p.w)) - x, h = Math.max(...all.map(p => p.y + p.h)) - y;
     if (!(w > 0 && h > 0)) return null;
@@ -1214,7 +1270,25 @@
     };
     const out = left.map(seen);
     if (own.__customLayers) next.__customLayers = own.__customLayers.map(l => (l ? seen(l) : l));
-    return { look: Object.assign({}, look, { layers: out }), style: next };
+    const gone = layers.filter(l => l && panel(l) && shownIn(l, own));
+    return slideCentred({ look: Object.assign({}, look, { layers: out }), style: next }, gone, posOf, W);
+  }
+  // Words kept to one side to leave room for a picture or a panel (the Burst themes) go to the middle once it is gone, as
+  // wordsCentred does for scripture. Everything left moves together, so the slide keeps its arrangement.
+  function slideCentred(made, gone, posOf, W) {
+    if (!gone.some(l => l.type === 'background' && l.src)) return made;
+    const { look, style } = made, added = style.__customLayers || [];
+    const seen = look.layers.concat(added).filter(l => l && shownIn(l, style));
+    if (!seen.length || !seen.every(posOf) || !seen.some(l => l.type === 'text')) return made;
+    const left = Math.min(...seen.map(l => posOf(l).x)), right = Math.max(...seen.map(l => posOf(l).x + posOf(l).w));
+    const by = Math.round(W / 2 - (left + right) / 2);
+    if (right - left > W * 0.65 || Math.abs(by) < W * 0.02) return made;
+    const across = (l) => (l && l.pos ? Object.assign({}, l, { pos: Object.assign({}, l.pos, { x: l.pos.x + by }) }) : l);
+    const next = Object.assign({}, style);
+    look.layers.concat(added).forEach((l) => { if (l && style[l.id] && style[l.id].pos) next[l.id] = across(style[l.id]); });
+    if (style.__customLayers) next.__customLayers = added.map(across);
+    const themed = (l) => (l && l.type === 'text' && ['verse', 'reference'].includes(l.binding) ? Object.assign({}, l, { align: 'center' }) : l);
+    return { look: Object.assign({}, look, { layers: look.layers.map(l => themed(across(l))) }), style: next };
   }
   // One slide as a screen draws it over a background, for the previews (display.html buildLayerDOM is the output's own):
   // { look, style, verse, back }. `back`: with its own background. `theme`: the screen's; `over`: what the background asks of the words.
@@ -1451,6 +1525,7 @@
       ['font', 'shadow', 'outline'].forEach(k => { if (o[k]) n[k] = Object.assign({}, l[k], o[k]); });
       ['pos', 'align', 'valign', 'color'].forEach(k => { if (o[k]) n[k] = o[k]; });
       if (o.color) delete n.colorFill;   // a slide's own colour is plain
+      ['colorFill', 'color2', 'gradientStops', 'gradientGlows', 'angle'].forEach(k => { if (o[k] === null) delete n[k]; else if (o[k] !== undefined) n[k] = o[k]; });
       if (o.opacity != null) n.opacity = o.opacity;
       if (o.shrink != null && !area) n.shrink = o.shrink;
       maps.forEach(m => { if (m && m.has(l)) m.set(n, m.get(l)); });
@@ -1719,13 +1794,15 @@
     const verse = text.find(l => l.binding === 'verse') || PLAIN, ref = text.find(l => l.binding === 'reference');
     const keys = layerKeys(base, layerRoles(base, W, H), W, H), off = obj(raw).off || [], isWords = (l) => l.type === 'text' || (l.type === 'pp' && typed(l));
     const sent = (l) => { const key = keys.get(l); return !!key && key !== 'backdrop' && !off.includes(key) && !rows.some(r => r.l.id === l.id) && (show.includes(key) || (!isWords(l) && !waitsHere(l, base, W, H))); };
-    const beside = (l) => besideWords(placed(l), raw, W, H), kept = base.filter(sent).map(beside);
+    // Where the slide's words go to the middle, what is beside them goes along.
+    const over = withoutBack(bare.look, own, null, W, H), moved = new Map(over.look.layers.concat(over.style.__customLayers || []).filter(Boolean).map(l => [l.id, (over.style[l.id] && over.style[l.id].pos) || l.pos]));
+    const beside = (l) => besideWords(moved.get(l.id) ? Object.assign({}, l, { pos: moved.get(l.id) }) : placed(l), raw, W, H), kept = base.filter(sent).map(beside);
     const addedOn = added.filter(l => l.type !== 'text' && (l.shownHere || !l.pos || (placed(l).pos.w < W * 0.9 && placed(l).pos.h < H * 0.9))).map(beside);   // one that fills the slide is a flyer
     const plain = (t) => t.replace(/\*([^*\n]+)\*/g, '$1');   // a word marked for the design's second colour
     const setSize = (l) => ((own[l.id] || {}).font || {}).size, sizeOf = (l) => setSize(l) || (l.font && l.font.size) || 0;
     const main = rows.find(r => r.part === 'words') || rows.reduce((a, b) => (b.text.length > a.text.length ? b : a)), size = (verse.font && verse.font.size) || PLAIN.font.size;
     const byHand = setSize(main.l) && main.l.font && main.l.font.size ? setSize(main.l) / main.l.font.size : 1;   // made bigger or smaller on this slide
-    const done = (layers, words) => ({ look: Object.assign({}, look, { layers: kept.concat(layers) }), style: { __customLayers: addedOn }, verse: words });
+    const done = (layers, words) => ({ look: Object.assign({}, look, { layers: kept.concat(addedOn, layers) }), style: {}, verse: words });
     const styled = (l, from, px) => Object.assign({}, from, { id: l.id, name: l.name, font: Object.assign({}, inBold(from).font, obj(raw).ownFonts && slideFont(l, own[l.id], px), { size: Math.round(px) }) }, obj(raw).ownFonts && { ownFont: true });
     if (rows.length === 1 && main.l.binding === 'verse') return done([styled(main.l, verse, size * byHand)], plain(main.text));
     const on = [verse, ref].map(l => l && l.pos).filter(p => p && p.w > 0 && p.h > 0);
@@ -1845,7 +1922,7 @@
     return out;
   }
 
-  const api = { SLIDE_WAYS, wayFor, withWay, slideKinds, waitsHere, isFlyer, withoutBack, eyesOnly, slideOver, wordsOnly, isTrim, hasBackground, wordsHere, wordsCentred, withPicture, gridPanels, MAX_PANELS, withoutHeld, keptScreens, withKeptScreens, joinPanels, setKind, HIDEABLE, layerRoles, layerKeys, freeSpot, wordsSize, packPanels, panelParts, snap, panelClashes, wallPlaces, stageHeight, addTypes, typeName, freeScreen, soften, softCopy, AREA_SHOWS, AREA_BOX, cleanAreas, areasOf, cleanScreenStyle, cleanScreenStyles, ownStyleText, ownStyleOf, withScreenStyle, outputStyle, ownBack, overlaysHere, cleanGroups, addGroup, everyRow, OVERLAYS, PLACES, placeBox, cleanShade, cleanWords, overlayCss, styleLook, wordsInFrame, slideInFrame, styleAdded, withoutBackdrop, withoutBuried, fullPicture, wordsOver, cleanPanels, addPanel, panelParts, panelPlan, MAX_PANELS, cleanCanvas, cleanCanvases, cleanMedia, phaseAt, maskLayers, applyMask, blendRow, cleanPart, slice, cleanAttach, mediaCanvas, canvasMembers, acrossMap, sharedStyle, pictureKey, canvasPlay, moodCanvas, moodRow, moodRows, overlaysAcross, split, partFrame, roomOrder, wallFrom, sideBySide, sizeFor, stageLayout, captionLines, stagePlaces, marqueeHits, joinName, snap, shapeBox, cleanStage, LAYERS, effectiveLayers, keyingOn, mediaWaits, layersOn, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, check, withSetup, PRESETS, presetFor, layoutLayers, layersText, withPreset };
+  const api = { wallCuts, textTall, SLIDE_WAYS, wayFor, withWay, slideKinds, waitsHere, isFlyer, withoutBack, eyesOnly, slideOver, wordsOnly, isTrim, hasBackground, wordsHere, wordsCentred, withPicture, gridPanels, MAX_PANELS, withoutHeld, keptScreens, withKeptScreens, joinPanels, setKind, HIDEABLE, layerRoles, layerKeys, freeSpot, wordsSize, packPanels, panelParts, snap, panelClashes, wallPlaces, stageHeight, addTypes, typeName, freeScreen, soften, softCopy, AREA_SHOWS, AREA_BOX, cleanAreas, areasOf, cleanScreenStyle, cleanScreenStyles, ownStyleText, ownStyleOf, withScreenStyle, outputStyle, ownBack, overlaysHere, cleanGroups, addGroup, everyRow, OVERLAYS, PLACES, placeBox, cleanShade, cleanWords, overlayCss, styleLook, wordsInFrame, slideInFrame, styleAdded, withoutBackdrop, withoutBuried, fullPicture, wordsOver, cleanPanels, addPanel, panelParts, panelPlan, MAX_PANELS, cleanCanvas, cleanCanvases, cleanMedia, phaseAt, maskLayers, applyMask, blendRow, cleanPart, slice, cleanAttach, mediaCanvas, canvasMembers, acrossMap, sharedStyle, pictureKey, canvasPlay, moodCanvas, moodRow, moodRows, overlaysAcross, split, partFrame, roomOrder, wallFrom, sideBySide, sizeFor, stageLayout, floorPlan, floorSpot, captionLines, stagePlaces, marqueeHits, joinName, snap, shapeBox, cleanStage, LAYERS, effectiveLayers, keyingOn, mediaWaits, layersOn, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, check, withSetup, PRESETS, presetFor, layoutLayers, layersText, withPreset };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoScreens = api;
 })(typeof window !== 'undefined' ? window : globalThis);

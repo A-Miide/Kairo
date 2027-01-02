@@ -60,11 +60,12 @@
 
   // ── lines to paragraphs ──────────────────────────────────────────────────────────────────────────
   const MARKED = /^(?:•\s|[-–—]\s|\(?(?:\d{1,2}|[IVXLCivxlc]{1,6}|[A-Za-z])[.)]\s+\S|(?:main\s+|key\s+)?(?:point|step|lesson|reason)\s+\w+\s*[:.\-–—])/i;
+  const TIMED = /^\d{1,2}[:.]\d{2}\b.*\p{L}{3}/u;   // a row of an order of service
   const REFERENCE = /^(?:[1-3I]{1,3}\s?)?[A-Z][A-Za-z]{1,12}\.?\s?\d{1,3}\s*:\s*[\d\s,–—-]+$/;
   // Whether a line goes on into the next. A page breaks a line only when the next word would not fit, so a line with room to
   // spare for it ended there on purpose.
   function continues(line, next, page) {
-    if (MARKED.test(next.text) || REFERENCE.test(line.text)) return false;
+    if (MARKED.test(next.text) || REFERENCE.test(line.text) || (TIMED.test(line.text) && TIMED.test(next.text))) return false;
     // A reference cut in two, the book on one line and its numbers on the next.
     if (/[A-Za-z]\.?$/.test(line.text) && /^\d{1,3}:\d[\d\s:,;–—-]*\.?$/.test(next.text) && line.y - next.y < 3 * line.h) return true;
     // … or the reference left for the next line: "– " then "Matt. 1:21".

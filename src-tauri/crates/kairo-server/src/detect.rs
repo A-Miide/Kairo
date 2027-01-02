@@ -415,6 +415,15 @@ fn waits_for_answers(e: &Option<Event>) -> bool {
     !matches!(e, Some(Event::Speech(s)) if !s.is_final)
 }
 
+/// Something the operator did: taken at once. It never waited for the meaning models (up to 3 s, with the button dead
+/// meanwhile), and what they answer about words from before it is let go by the engine (settled.rs).
+fn by_operator(e: &Option<Event>) -> bool {
+    matches!(
+        e,
+        Some(Event::OperatorSent(_) | Event::OperatorCited(_) | Event::OperatorStep(_) | Event::ScreenCleared | Event::Restored { .. } | Event::RangeNext | Event::RangeJump(_))
+    )
+}
+
 /// …but an answer is owed for at most this many inputs of speech: a recogniser that runs a minute
 /// without a pause (the Core ML engine) sends nothing but interims, and with answers waiting for a
 /// final, meaning was searched once in 80 s instead of every few words (13 searches against 31 on a
@@ -500,6 +509,7 @@ fn run(
                 wakes.clear();
                 asked.owed.clear();
                 record_config(clock, engine.config(), true);
+                forget_range(&bible, &hub, &mut range);
                 continue;
             }
             Command::Meaning(m) => {
@@ -516,15 +526,16 @@ fn run(
         }
         // A timer due by now is taken knowing the answers asked before it (a meaning search's pause
         // check reads its answer), as in the replay tools.
+        let operator = by_operator(&event);
         let overdue = asked.owed.front().is_some_and(|(_, at)| heard.saturating_sub(*at) > OWED_INPUTS) || wakes.iter().any(|w| w.0 <= now);
         let mut t = Taking { bible: &bible, hub: &hub, range: &mut range, presentation: &presentation, log: &log, meaning: meaning.is_some(), on_translation: &on_translation, rt: &rt, tx: &tx, started, asked: &mut asked, heard };
         // The answers owed, before anything but words still being said, or once owed too long.
-        if waits_for_answers(&event) || overdue {
+        if !operator && (waits_for_answers(&event) || overdue) {
             settle(clock, started + std::time::Duration::from_millis(at) + BEHIND_AT_MOST, &mut engine, &mut wakes, &mut t);
         }
         // Timers due by now, each at its own time.
         wakes.sort_by_key(|w| w.0);
-        while wakes.first().is_some_and(|w| w.0 <= now) {
+        while !operator && wakes.first().is_some_and(|w| w.0 <= now) {
             let (due, id) = wakes.remove(0);
             clock = due.max(clock);
             take(Event::Timer(id), clock, &mut engine, &mut wakes, &mut t);
@@ -584,9 +595,7 @@ fn take(e: Event, now: u64, engine: &mut Engine, wakes: &mut Vec<(u64, kairo_det
             *t.log.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = ServiceLog::default();
             wakes.clear();
             t.asked.owed.clear();
-            // The engine forgets the last service's range: so does what the UI is told.
-            *t.range = RangeMirror::default();
-            range_state(t.bible, t.hub, t.range);
+            forget_range(t.bible, t.hub, t.range);
         }
         record(now, &e);
         // A panic in the engine used to end detection for the rest of the service while
@@ -610,6 +619,7 @@ fn take(e: Event, now: u64, engine: &mut Engine, wakes: &mut Vec<(u64, kairo_det
                 record_config(now, engine.config(), true);
                 wakes.clear();
                 t.asked.owed.clear();
+                forget_range(t.bible, t.hub, t.range);
                 t.hub.broadcast(json!({ "type": "detection-problem", "key": "restarted", "message": "Detection hit an error and started again: the passage it was following is forgotten." }));
                 return;
             }
@@ -856,6 +866,13 @@ fn apply(bible: &Bible, hub: &Hub, range: &mut RangeMirror, out: Output, p: &Pre
             Effect::WakeAt { .. } | Effect::ReadIn { .. } => {}
         }
     }
+}
+
+/// The engine starts again with no passage followed: what the UI is told says so too. Left as it was, Next went on through
+/// the old passage in the app while the engine knew nothing of it.
+fn forget_range(bible: &Bible, hub: &Hub, range: &mut RangeMirror) {
+    *range = RangeMirror::default();
+    range_state(bible, hub, range);
 }
 
 fn range_state(bible: &Bible, hub: &Hub, range: &RangeMirror) {

@@ -159,7 +159,8 @@ function addTextBox(box, clicked) {
   activeLook.layers.push(layer);
   activeLayer = layer; multiSelectedLayerIds.clear();
   selectTool('move');
-  up(); renderProps();
+  // Saved once its first typing ends (beginInlineTextEdit), so the placeholder never reaches a slide.
+  renderPreview(); renderLayersList(); renderProps();
   // Straight into typing, the placeholder selected so the first key replaces it.
   const div = tsStageEl()?.querySelector(`[data-layer-id="${CSS.escape(layer.id)}"]`);
   if (!div) return;
@@ -261,8 +262,8 @@ document.querySelector('.ts-preview-wrap')?.addEventListener('mousedown', (e) =>
 // The tools' keys, and the usual ones for layers and the view: V / T / U pick a tool
 // (Shift-U the next shape); 1–9 set the layer's opacity to 10–90% and 0 to
 // 100% (two quick digits for an exact value); Shift + and Shift − step
-// through the blend modes; ⌘] and ⌘[ move a layer up or down the stack (⌘J,
-// duplicate, is with ⌘D). Never while typing.
+// through the blend modes; ⌘] and ⌘[ move a layer up or down the stack (⌘J, duplicate,
+// and ⌘D, deselect, are in theme_studio_item_mode.js). Never while typing.
 let tsOpacityDigits = '';
 let tsOpacityDigitsAt = 0;
 document.addEventListener('keydown', (e) => {
@@ -477,8 +478,8 @@ function tsDragGuide(e, axis, guide) {
   const place = (ev) => {
     const p = tsDesignPoint(ev);
     const raw = axis === 'vertical' ? p.x : p.y;
-    const targets = axis === 'vertical' ? tsSnapTargetsX(null) : tsSnapTargetsY(null);
-    tsGuideDrag.position = Math.round(tsClosestSnap(raw, targets, TS_SNAP_TOLERANCE) ?? raw);
+    const targets = axis === 'vertical' ? tsSnapTargetsX([]) : tsSnapTargetsY([]);
+    tsGuideDrag.position = Math.round(tsClosestSnap(raw, targets, tsSnapReach()) ?? raw);
     tsPaintGuides();
   };
   const gone = (ev) => {
@@ -563,18 +564,24 @@ selectTool('move');
 // exactly which element was actually hit.
 document.querySelector('.ts-preview-wrap')?.addEventListener('mousedown', (e) => {
   const stage = tsStageEl();
-  if (!activeLayer && !multiSelectedLayerIds.size && !tsActiveEdit) return;
-  if (e.target !== e.currentTarget && e.target !== stage) return;
-  tsCommitActiveEdit(null);
-  activeLayer = null;
-  multiSelectedLayerIds = new Set();
-  renderLayersList();
-  renderProps();
-  renderPreview();
+  if (!activeLook || (e.target !== e.currentTarget && e.target !== stage)) return;
+  if (activeLayer || multiSelectedLayerIds.size || tsActiveEdit) {
+    tsCommitActiveEdit(null);
+    activeLayer = null;
+    multiSelectedLayerIds = new Set();
+    renderLayersList();
+    renderProps();
+    renderPreview();
+  }
+  // Dragged, it picks what the box touches: a design whose background is a layer has no canvas to start the drag on.
+  if (tsTool === 'move') tsBeginMarquee(e, null);
 });
 
 // Keep the preview honest when the window resizes — pxScale is derived from
 // the live stage width.
 window.addEventListener('resize', () => {
-  if (!looksModal?.classList.contains('hidden')) renderPreview();
+  if (looksModal?.classList.contains('hidden')) return;
+  const typing = tsPauseTyping();
+  renderPreview();
+  typing();
 });

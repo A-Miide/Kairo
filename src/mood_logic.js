@@ -2,7 +2,7 @@
 //
 // A mood is the room's look for a part of the service: the background on the screens, its colours and the room lighting. The
 // window lists the parts of the order of service, each with its mood, and the moods no part uses. Moods are named and shared: a
-// part "Same as Worship" calls Worship's mood, so a change to it changes both. It never changes how words look (that is a theme), but on its
+// part that shares Worship's mood calls it, so a change to it changes both. It never changes how words look (that is a theme), but on its
 // background a slide is its words only (screens_logic.js wordsOnly).
 (function (root) {
   'use strict';
@@ -45,21 +45,27 @@
     return orderOf(segments).filter(x => x.id !== seg.id && x.column === seg.column).map(x => x.name);
   }
 
-  // What a part's mood picker offers: nothing, its own mood, "Same as" each other part's mood (once for each mood), and the moods
-  // no part uses. `value` is a mood id, or '' for nothing.
+  // What is asked before a mood goes: the parts that would be left without one are named.
+  function deleteQuestion(mood, segments) {
+    const parts = orderOf(segments).filter(x => x.column === mood.id).map(x => x.name), ask = `Delete “${mood.name}”?`;
+    return !parts.length ? ask : `${ask} ${parts.length > 3 ? `${parts.length} parts use` : `${parts.join(', ')} ${parts.length > 1 ? 'use' : 'uses'}`} it and will have no mood.`;
+  }
+
+  // What a part's mood picker offers: nothing, its own mood, sharing each other part's mood (once for each mood), and the moods
+  // no part uses, to start from as a copy. `value` is a mood id, or '' for nothing.
   function moodChoices(segments, columns, seg) {
     const byId = new Map((columns || []).map(c => [c.id, c]));
-    const out = [{ value: '', label: 'Nothing set', group: 'none' }];
+    const out = [{ value: '', label: 'No mood', group: 'none' }];
     const seen = new Set();
     orderOf(segments).forEach((x) => {
       const mood = x.column && byId.get(x.column);
       if (!mood || seen.has(mood.id)) return;
       seen.add(mood.id);
       const others = orderOf(segments).filter(y => y.column === mood.id && (!seg || y.id !== seg.id));
-      if (!others.length) out.push({ value: mood.id, label: 'Only this part', group: 'own' });
-      else out.push({ value: mood.id, label: `Same as ${others[0].name}`, group: 'same' });
+      if (!others.length) out.push({ value: mood.id, label: `${seg ? seg.name : x.name}’s own`, group: 'own' });
+      else out.push({ value: mood.id, label: `Share ${others[0].name}’s mood`, group: 'same' });
     });
-    notInService(segments, columns).forEach(c => { if (!seen.has(c.id)) out.push({ value: c.id, label: c.name, group: 'unused' }); });
+    notInService(segments, columns).forEach(c => { if (!seen.has(c.id)) out.push({ value: c.id, label: `Copy ${c.name}`, group: 'unused' }); });
     return out;
   }
 
@@ -72,6 +78,11 @@
       const a = across[sc.id];
       return !a ? sc : a.lead === sc.id ? Object.assign({}, sc, { name: a.canvas.name, one: a.canvas, members: a.members }) : null;
     }).filter(Boolean);
+  }
+  // The screens that take a mood together with `sc`: a canvas is one picture, also where each of its screens has its own words.
+  function together(list, sc, canvases) {
+    const on = (x) => (x.one ? null : S.mediaCanvas(canvases, x)), c = on(sc);
+    return c ? list.filter(x => on(x) === c) : [sc];
   }
   // The picture the mood gives a screen or canvas: undefined (kept), 'main', 'none' (canvas only) or a file.
   function pictureOf(c, sc) {
@@ -88,8 +99,6 @@
   }
   // The ids of the screens and canvases a mood includes: all but the ones it leaves as they are.
   const included = (c, list, across) => list.filter(sc => partOf(c, sc, across) !== 'leave').map(sc => sc.id);
-  // Whether the ones ticked are just the ones it includes, all alike: a change is then the mood's own, not each screen's.
-  const ticksWhole = (c, list, ids, across) => ids.length > 0 && list.every(sc => partOf(c, sc, across) === (ids.includes(sc.id) ? 'every' : 'leave'));
   // The mood with one screen's or canvas's part changed; anything not named is kept, null takes a key out, and a null change
   // takes it out of the mood. A canvas is kept as itself (mood.canvases), so its screens can change without touching the mood.
   function withPart(c, id, change, across) {
@@ -168,13 +177,6 @@
   // Whether a screen shows another picture than the mood gives it ('main': the background shared by every screen, so none of its own).
   const otherPicture = (now, said) => said !== undefined && ((now || {}).src || null) !== ((said || {}).src || null);
 
-  // Which screens don't simply match: said over the room in the mood window, so it is seen without ticking.
-  function apartText(c, list, across) {
-    const named = (how) => list.filter(sc => partOf(c, sc, across) === how).map(sc => sc.name).join(', ');
-    const own = named('own'), left = named('leave');
-    return [own && `A background of its own: ${own}.`, left && `Left as it is: ${left}.`].filter(Boolean).join(' ');
-  }
-
   // The change that makes a mood switched on go to the screens ticked (`picked`), or null when it already does. The others are left
   // as they are, unless a screen was set apart on purpose: then only a ticked screen that was left out is taken back in.
   function forTicked(c, list, picked, across) {
@@ -193,15 +195,11 @@
       || !!(c.light || (c.lightsTake && c.colors));
   }
 
-  // ── The mood switch on the order of service card ──
-  // `up`: the name of the mood on the screens, or null; `parts`: whether any part of the service has a mood; `ready`: with none, the
-  // mood the switch puts up; `on`: the Moods tab's order of service switch. Null: nothing to show.
-  function cardMood({ up, parts, ready, on }) {
-    if (up) return { text: `Mood: ${up}`, checked: true, title: 'Turn the mood off: every screen goes back to what it had before' };
-    if (parts) return on
-      ? { text: 'No mood up yet', checked: true, title: 'Turn moods off: parts start without changing the screens or lights' }
-      : { text: 'Moods off', checked: false, title: 'Turn moods on: each part of the service puts its mood up' };
-    return ready ? { text: `Mood: ${ready}`, checked: false, title: `Turn ${ready} on: it goes on its screens and lights now` } : null;
+  // The picture the mood that is up put on a screen or canvas, or null where it is the screen's own. `said`: what the mood gives
+  // it by name, `mine`: what the screen holds now, `main`: the background playing on it, `bg`: the mood's own background.
+  function pictureFromMood(said, mine, main, bg) {
+    const same = (a, b) => !!(a && b && a.src && a.src === b.src);
+    return mine ? (same(mine, said) ? mine : null) : same(main, bg) ? main : null;
   }
 
   // Screens a saved change to the mood that is up newly leaves alone (`leave`, not yet holding their own clips in `held`), and
@@ -210,7 +208,7 @@
     return { left: leave.filter(id => !(id in held)), back: Object.keys(held).filter(id => !leave.includes(id)) };
   }
 
-  const api = { newName, forTicked, included, ticksWhole, putsUp, apartText, cardMood, heldChange, goesBackTo, otherPicture, layersBack, targets, pictureOf, partOf, withPart, setPart, withParts, setParts, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
+  const api = { deleteQuestion, newName, forTicked, included, putsUp, heldChange, goesBackTo, pictureFromMood, otherPicture, layersBack, targets, together, pictureOf, partOf, withPart, setPart, withParts, setParts, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoMoodLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

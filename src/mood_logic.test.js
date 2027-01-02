@@ -1,4 +1,4 @@
-// The mood window: the parts of the service with their moods, "Same as" another part, the lights, and whether words can be read.
+// The mood window: the parts of the service with their moods, sharing another part's, the lights, and whether words can be read.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const M = require('./mood_logic.js');
@@ -31,11 +31,11 @@ test('the other parts that share a part’s mood', () => {
   assert.deepEqual(M.sharedWith(parts, parts[3]), []);
 });
 
-test('a part’s mood picker: none, its own, “Same as” another part once, a new one, and the unused moods', () => {
+test('a part’s mood picker: none, its own, sharing another part’s once, and copies of the unused moods', () => {
   const pick = (id) => M.moodChoices(parts, moods, parts.find(x => x.id === id)).map(x => [x.group, x.value, x.label]);
-  assert.deepEqual(pick('s3'), [['none', '', 'Nothing set'], ['same', 'w', 'Same as Worship'], ['own', 'p', 'Only this part'], ['unused', 'u', 'Spare']]);
-  assert.deepEqual(pick('s4').map(x => x[2]), ['Nothing set', 'Same as Worship', 'Same as Word', 'Spare']);
-  assert.deepEqual(pick('s2')[1], ['same', 'w', 'Same as Worship']);
+  assert.deepEqual(pick('s3'), [['none', '', 'No mood'], ['same', 'w', 'Share Worship’s mood'], ['own', 'p', 'Word’s own'], ['unused', 'u', 'Copy Spare']]);
+  assert.deepEqual(pick('s4').map(x => x[2]), ['No mood', 'Share Worship’s mood', 'Share Word’s mood', 'Copy Spare']);
+  assert.deepEqual(pick('s2')[1], ['same', 'w', 'Share Worship’s mood']);
 });
 
 test('contrast: the words and the background, 3:1 and below is hard to read', () => {
@@ -119,28 +119,21 @@ test('turning a mood off never puts the mood\'s own picture back', () => {
   assert.equal(M.goesBackTo(glass, 'main', null), glass);
 });
 
+test('a screen\'s picture is named as the mood\'s only where the mood put it there', () => {
+  const coils = { src: '/media/coils.mp4' }, glass = { src: '/media/glass.mp4' };
+  assert.equal(M.pictureFromMood(undefined, null, coils, coils), coils);          // the mood's background, on every screen
+  assert.equal(M.pictureFromMood(glass, glass, coils, coils), glass);             // given to this screen by name
+  assert.equal(M.pictureFromMood(undefined, glass, coils, coils), null);          // chosen by hand over the mood
+  assert.equal(M.pictureFromMood(undefined, null, glass, coils), null);           // something else is playing
+  assert.equal(M.pictureFromMood(undefined, null, null, null), null);
+});
+
 test('a saved change to the running mood sends only the pictures that differ', () => {
   assert.equal(M.otherPicture({ src: '/a' }, { src: '/b' }), true);
   assert.equal(M.otherPicture({ src: '/a', at: 1 }, { src: '/a' }), false);
   assert.equal(M.otherPicture({ src: '/a' }, null), true);
   assert.equal(M.otherPicture(null, 'main'), false);
   assert.equal(M.otherPicture({ src: '/a' }, undefined), false);   // the mood says nothing about it
-});
-
-test('the card\'s switch says which mood is up, and only offers what can happen', () => {
-  assert.deepEqual([M.cardMood({ up: 'Worship', parts: true, ready: 'Mood 1', on: true }).text, M.cardMood({ up: 'Welcome', parts: false, ready: 'Mood 1', on: false }).checked], ['Mood: Worship', true]);
-  assert.equal(M.cardMood({ up: null, parts: true, ready: 'Mood 1', on: false }).checked, false);
-  assert.equal(M.cardMood({ up: null, parts: true, ready: 'Mood 1', on: true }).checked, true);
-  const own = M.cardMood({ up: null, parts: false, ready: 'Mood 1', on: false });
-  assert.deepEqual([own.text, own.checked], ['Mood: Mood 1', false], 'no part has a mood: the switch is the mood\'s own');
-  assert.equal(M.cardMood({ up: null, parts: false, ready: null, on: true }), null);
-});
-
-test('the screens a mood sets apart or leaves alone are named', () => {
-  const room = [{ id: 'a', name: 'Audience' }, { id: 'l', name: 'LED wall' }, { id: 't', name: 'Lobby TV' }];
-  const c = { every: { layers: {} }, screens: { a: { built: true, layers: {} }, l: { built: true, layers: {}, media: { kind: 'file', src: '/a.mp4' } }, t: { leave: true, layers: {} } }, canvases: {}, cells: {} };
-  assert.equal(M.apartText(c, room, {}), 'A background of its own: LED wall. Left as it is: Lobby TV.', 'one with nothing of its own is like the rest');
-  assert.equal(M.apartText({ every: { layers: {} } }, room, {}), '');
 });
 
 test('a saved change to the running mood knows which screens are newly left alone, and which come back', () => {
@@ -177,14 +170,51 @@ test('a new mood starts with the first number no mood has', () => {
   assert.equal(M.newName([{ name: 'Mood 1' }, { name: 'Prayer' }, { name: 'Mood 3' }]), 'Mood 2');
 });
 
-test('picking a mood ticks the screens it includes, and a change to just those is the mood\'s own', () => {
+test('the screens ticked are the ones the mood goes on', () => {
   const room = [{ id: 'main' }, { id: 'led' }, { id: 'lobby' }], all = { every: { layers: {} } };
   assert.deepEqual(M.included(all, room, {}), ['main', 'led', 'lobby']);
   const without = { ...all, screens: { lobby: { leave: true } } };
   assert.deepEqual(M.included(without, room, {}), ['main', 'led']);
-  assert.ok(M.ticksWhole(without, room, ['main', 'led'], {}));
-  assert.ok(!M.ticksWhole(without, room, ['main'], {}), 'one unticked: the rest are set on their own');
-  assert.ok(!M.ticksWhole(without, room, ['main', 'led', 'lobby'], {}), 'one it leaves out ticked too');
-  assert.ok(!M.ticksWhole({ ...all, screens: { led: { built: true, layers: {}, media: 'main' } } }, room, ['main', 'led', 'lobby'], {}), 'one set differently');
-  assert.ok(!M.ticksWhole(all, room, [], {}));
+  // Ticked again it takes the mood's background; unticked it is left as it is.
+  assert.deepEqual(M.included(Object.assign({}, without, M.setParts(without, [room[2]], 'every', {})), room, {}), ['main', 'led', 'lobby']);
+  assert.deepEqual(M.included(Object.assign({}, without, M.setParts(without, room, 'leave', {})), room, {}), []);
+});
+
+test('the screens on one canvas go in and out of a mood together: they share its picture', () => {
+  const on = (x) => ({ id: 'w', part: { x, y: 0, w: 0.5, h: 1 } });
+  const room = [{ id: 'left', canvas: on(0) }, { id: 'right', canvas: on(0.5) }, { id: 'lobby' }], ids = (sc, canvases) => M.together(room, sc, canvases).map(x => x.id);
+  const wall = [{ id: 'w', spans: true }];
+  assert.deepEqual(ids(room[1], wall), ['left', 'right']);
+  assert.deepEqual(ids(room[2], wall), ['lobby']);
+  assert.deepEqual(ids(room[0], [{ id: 'w', spans: false }]), ['left'], 'no picture across them: each on its own');
+});
+
+test('a mood is created in its own window and only changed in Moods: a part with none gets no controls', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, 'mood_window.js'), 'utf8');
+  assert.match(src, /mood \? preview\(\) : nothingYet\(seg\)/);
+  assert.match(src, /mood \? controls\(\) : noControls\(\)/);
+  const edit = src.slice(src.indexOf('  function edit(change) {'), src.indexOf('  const across = '));
+  assert.doesNotMatch(edit, /moodForPart|newMood/, 'a change never makes a mood');
+});
+
+test('a part given a general mood gets a copy of it, and the general mood stays general', async () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, 'mood_window.js'), 'utf8');
+  const body = src.slice(src.indexOf('  async function usePicked('), src.indexOf('  function nameRow(')), calls = [];
+  const all = { g: { id: 'g', name: 'Warm', colors: { main: '#aa0000' } }, p: { id: 'p', name: 'Sermon', midiTrigger: null } };
+  const segs = [{ id: 's', name: 'Sermon', column: 'p', included: true }];
+  const ctx = { mood: id => all[id], segments: () => segs, edit: (id, c) => calls.push(['edit', id, c.name, c.id, c.colors.main]), moodForPart: async (s, f) => calls.push(['copy', s.id, f.id]), setPartMood: async (s, id) => calls.push(['set', id]) };
+  const use = new Function('w', 'ML', `${body}; return usePicked;`)({ ctx }, () => M);
+  await use(segs[0], all.p, { group: 'unused', value: 'g' });
+  await use(segs[0], null, { group: 'unused', value: 'g' });
+  await use(segs[0], null, { group: 'same', value: 'x' });
+  await use(segs[0], all.p, { group: 'none', value: '' });
+  assert.deepEqual(calls, [['edit', 'p', 'Sermon', 'p', '#aa0000'], ['copy', 's', 'g'], ['set', 'x'], ['set', null]]);
+});
+
+test('deleting a mood names the parts that would be left without one', () => {
+  const mood = { id: 'm', name: 'Warm' }, seg = (name, column, order) => ({ id: name, name, column, order });
+  assert.equal(M.deleteQuestion(mood, [seg('Prayer', null, 0)]), 'Delete “Warm”?');
+  assert.equal(M.deleteQuestion(mood, [seg('Worship', 'm', 0), seg('Prayer', null, 1)]), 'Delete “Warm”? Worship uses it and will have no mood.');
+  assert.equal(M.deleteQuestion(mood, [seg('Worship', 'm', 0), seg('Prayer', 'm', 1)]), 'Delete “Warm”? Worship, Prayer use it and will have no mood.');
+  assert.equal(M.deleteQuestion(mood, ['A', 'B', 'C', 'D'].map((n, i) => seg(n, 'm', i))), 'Delete “Warm”? 4 parts use it and will have no mood.');
 });
